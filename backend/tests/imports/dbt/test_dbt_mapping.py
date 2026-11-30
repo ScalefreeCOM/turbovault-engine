@@ -1036,12 +1036,39 @@ def test_mapping_errors_stop_a_fail_fast_import(tmp_path, project):
 
 
 def test_models_without_a_data_vault_call_are_reported(tmp_path):
-    mart = model("customer_mart", "select * from {{ ref('customer_s_v1') }}")
+    mart = model(
+        "customer_mart",
+        "select * from {{ ref('customer_s_v1') }}",
+        folder="models/marts",
+    )
     domain, issues = map_manifest(shop(tmp_path, mart))
 
     (issue,) = [i for i in issues if i.code == "dbt.model_not_mapped"]
     assert issue.severity == "info"
     assert issue.location.node_id == "model.shop.customer_mart"
+    assert "dbt.entity_not_datavault4dbt" not in codes(issues)
+
+
+def test_data_vault_models_without_datavault4dbt_are_warned_about(tmp_path):
+    """Hand-written among the imported Hubs, or read by an imported entity."""
+    hand_written = model("product_h", "select 1 as hk_product_h")
+    party = model("party_h", "select 1 as hk_party", folder="models/legacy")
+    test = relationship("order_party_l", "hk_party", "party_h")
+
+    _domain, issues = map_manifest(_party_link(tmp_path, hand_written, party, test))
+
+    warned = {
+        i.location.node_id: i.message
+        for i in issues
+        if i.code == "dbt.entity_not_datavault4dbt"
+    }
+    assert set(warned) == {"model.shop.product_h", "model.shop.party_h"}
+    assert "sits among the Data Vault models in 'models/raw_vault'" in (
+        warned["model.shop.product_h"]
+    )
+    # Read by the link it leaves out
+    assert "is read by the link 'order_party_l'" in warned["model.shop.party_h"]
+    assert "dbt.model_not_mapped" not in codes(issues)
 
 
 def test_invert_pattern():

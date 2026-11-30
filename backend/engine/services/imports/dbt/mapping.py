@@ -366,6 +366,39 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self._report_unmapped()
         return self.domain, self.issues
 
+    def _among_the_vault(self) -> dict[str, str]:
+        """Models that sit among the Data Vault, by unique id: where.
+
+        In a folder with a Hub, Link, Satellite, PIT or reference table built
+        with datavault4dbt, or read by one (ref() or a relationships test),
+        whether that one is imported or not.
+        """
+        entities = [
+            model
+            for model in self.index.models.values()
+            if model.macro not in (None, "stage")
+        ]
+        folders = {str(PurePosixPath(model.path).parent) for model in entities}
+        among: dict[str, str] = {}
+        for model in entities:
+            node = model.node
+            read = [
+                *((node.get("depends_on") or {}).get("nodes") or []),
+                *self.index.tested_references(model.unique_id),
+            ]
+            for unique_id in read:
+                among.setdefault(
+                    str(unique_id),
+                    f"is read by the {model.macro} '{model.name}'",
+                )
+        for model in self.index.models.values():
+            folder = str(PurePosixPath(model.path).parent)
+            if model.path and folder in folders:
+                among[model.unique_id] = (
+                    f"sits among the Data Vault models in '{folder}'"
+                )
+        return among
+
     def _report_left_out(self) -> None:
         """One note per folder whose models the import leaves out."""
         by_folder: dict[str, list[str]] = {}
@@ -2475,6 +2508,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
 
     def _report_unmapped(self) -> None:
         self._report_left_out()
+        among = self._among_the_vault()
         for model in self.index.models.values():
             if model.unique_id in self._mapped or model.call is not None:
                 continue
@@ -2484,6 +2518,20 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 model.capture.error or model.capture.package_calls
             ):
                 continue  # already reported: render failed, macro unsupported
+            where = among.get(model.unique_id)
+            if where is not None:
+                self._issue(
+                    model,
+                    "warning",
+                    Code.DBT_ENTITY_NOT_DATAVAULT4DBT,
+                    f"Model '{model.name}' {where} but uses no datavault4dbt "
+                    "macro: it isn't imported and stays in the dbt project",
+                    suggestion=(
+                        "Build it with datavault4dbt's macros to import it, or "
+                        "keep maintaining it in the dbt project."
+                    ),
+                )
+                continue
             self._issue(
                 model,
                 "info",

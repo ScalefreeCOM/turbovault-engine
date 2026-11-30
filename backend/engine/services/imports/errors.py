@@ -89,6 +89,7 @@ class Code:
     DBT_COLUMN_UNKNOWN = "dbt.column_unknown"
     DBT_RESOURCE_NOT_IMPORTED = "dbt.resource_not_imported"
     DBT_MODELS_LEFT_OUT = "dbt.models_left_out"
+    DBT_ENTITY_NOT_DATAVAULT4DBT = "dbt.entity_not_datavault4dbt"
 
     # Schema validation
     SCHEMA_MISSING_SHEET = "schema.missing_sheet"

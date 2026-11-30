@@ -364,6 +364,15 @@ class ProjectIndex:
         candidates = self._referable.get(name) or []
         return str(candidates[0]["unique_id"]) if candidates else None
 
+    def tested_references(self, unique_id: str) -> list[str]:
+        """The models any column of a model references by relationships
+        tests (unique ids)."""
+        found: list[str] = []
+        for (tested, _column), targets in self._relationships.items():
+            if tested == unique_id:
+                found.extend(t for t in targets if t not in found)
+        return found
+
     def referenced(self, unique_id: str, column: str) -> list[str]:
         """The models a column of a model references by relationships tests
         (unique ids)."""
