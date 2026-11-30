@@ -20,12 +20,14 @@ loop:
 - Its `manifest.json`, schema v12 (dbt Core 1.8 or later, dbt Cloud, dbt Fusion). `dbt parse` writes it to
   `target/manifest.json` without connecting to the warehouse.
 - Optionally, its `catalog.json` (`dbt docs generate`, which queries the warehouse). It gives the column data
-  types; without it they come from the YAML properties only.
+  types; without it they come from the YAML properties only, and a column without a type gets no
+  `data_type` in the generated sources file.
 - Optionally, `dbt_project.yml` and the package files (`packages.yml`, `dependencies.yml`,
   `package-lock.yml`). In the project folder the import finds them itself.
 
 TurboVault only reads these files. It never runs your models, never connects to the warehouse, and never
-reads `profiles.yml`.
+reads `profiles.yml`. It reads YAML (the `yaml_metadata` blocks, `dbt_project.yml`, the package files) as
+dbt does, so tabs at the ends of lines or between a key and its value are fine.
 
 ## 1. Create a project
 
@@ -67,7 +69,7 @@ The dry run imports everything and rolls it back. The CLI shows:
 | In the dbt project | In TurboVault |
 |--------------------|---------------|
 | Stage reading a dbt source | That source table, with the stage's record source, load date, derived columns, prejoins and options. Entries of `prejoined_columns` with the same join are one prejoin; a table prejoined on other columns too is a second one |
-| Stage reading a model, seed, dbt snapshot or another package's model | A **pre-stage**: a source table whose model stays in the dbt project |
+| Stage reading a model, seed, dbt snapshot or another package's model | A **pre-stage**: a source table whose model stays in the dbt project. Several stages reading one model get a pre-stage each, all naming that model |
 | `hub`, `ref_hub`, `link`, `nh_link` | Hubs and Links, with their columns mapped to the stage's columns |
 | `sat_v0`, `ma_sat_v0`, `nh_sat`, `ref_sat_v0` and their v1 views | Satellites |
 | `eff_sat_v0`, `rec_track_sat` | Options of their Hub or Link: one of each per Hub or Link (a second one is reported) |

@@ -279,7 +279,8 @@ As implemented (4b-1):
   (`dbt.prestage_maintained_in_dbt`).
 - Several stages may read one model (e.g. one stage per nested object of a source): each gets a pre-stage of
   its own, named after the stage, whose stored `prestage` name is that model. The stage named like the model
-  keeps the plain pre-stage. A dbt source read by two stages can't be expressed (TurboVault has one stage per
+  keeps the plain pre-stage. Generation accepts pre-stages sharing a model name (after 0.25.0; until then it
+  reported `validate.model.duplicate_name`), and so does a model output stored for one. A dbt source read by two stages can't be expressed (TurboVault has one stage per
   source table): the second stage is skipped with a suggestion to read the source through a pre-stage.
 - As implemented (Phase 5):
   - A pre-stage that reads no sources (a seed, or a model reading none) has no lineage to name its system.

@@ -382,17 +382,25 @@ default tags, which the project setting `add_default_tags` turns off. With
 nothing stored, the block is exactly the one written before model outputs
 existed.
 
+**Tests.** YAML templates write each model's `data_tests:` inside
+`[% if generate_tests %]`, the project's `output.generate_tests` setting
+(default on). A Satellite's v1 view has none of its own: it repeats its v0
+table, whose tests cover the same rows. A source column without a known type
+(a dbt project imported without its catalog) gets no `data_type` in the
+sources file.
+
 > **Workspace copies of the templates.** A workspace copies the bundled
-> templates into its database once, and those copies win. Migrations `0020`
-> and `0027` replace unedited copies of earlier bundled versions with the
-> current ones. An edited copy keeps its fixed `config()` block and `_v0`/`_v1`
+> templates into its database once, and those copies win. Migrations `0020`,
+> `0027`, `0028` and `0029` replace unedited copies of earlier bundled versions
+> with the current ones. An edited copy keeps its fixed `config()` block and `_v0`/`_v1`
 > names: it works for models without stored settings, and generation reports
 > `render.template_outdated` on a model whose stored settings or name it
 > ignores. Compare it with the bundled file, or reset it with
 > `python manage.py populate_templates --overwrite` (which discards the edits).
 
 Validation rejects two models of one name (`validate.model.duplicate_name`,
-compared case-insensitively; pre-stages count, being models of the dbt project)
+compared case-insensitively; pre-stages count, being models of the dbt project,
+but pre-stages may share a name: several stages may read one model)
 and names or folders that would leave the project
 (`validate.model.invalid_name`, `validate.model.invalid_folder`). Before
 writing, generation also compares every file's path, case-insensitively as
