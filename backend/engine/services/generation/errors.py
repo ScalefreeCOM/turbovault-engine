@@ -153,6 +153,7 @@ class Code:
     WRITE_SOURCES_KEPT = "write.sources_kept"
     WRITE_MODEL_DEFINED_TWICE = "write.model_defined_twice"
     WRITE_SOURCE_DEFINED_TWICE = "write.source_defined_twice"
+    WRITE_RECORD_ENTRY_IGNORED = "write.record_entry_ignored"
 
     # SQLMesh render stage — unsupported entity types
     SQLMESH_UNSUPPORTED_REFERENCE_HUB = "render.sqlmesh.unsupported.reference_hub"

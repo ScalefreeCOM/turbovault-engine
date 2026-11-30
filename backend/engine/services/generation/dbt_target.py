@@ -75,9 +75,19 @@ def write_record(
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
-def _yaml(path: Path) -> dict[str, Any]:
+# libyaml's safe loader where PyYAML has it: many times faster on a large
+# project's YAML files
+_YAML_LOADER: type = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+# The names a YAML file of a dbt project defines (`- name: customer_h`)
+_NAME_LINE = re.compile(r"^\s*(?:-\s*)?name\s*:\s*[\"']?([^\"'#\s]+)", re.MULTILINE)
+
+
+def _yaml(path: Path, text: str | None = None) -> dict[str, Any]:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.load(  # noqa: S506 - a safe loader
+            path.read_text(encoding="utf-8") if text is None else text,
+            Loader=_YAML_LOADER,
+        )
     except (OSError, yaml.YAMLError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -237,42 +247,57 @@ def kept_sources(old_text: str, new_text: str) -> dict[str, Any] | None:
     return {"version": 2, "sources": kept} if kept else None
 
 
-def defined_twice(root: Path, written: set[str]) -> list[tuple[str, str, str]]:
+def defined_twice(root: Path, written: set[str]) -> list[tuple[str, str, str, str]]:
     """Models and sources TurboVault wrote that the project defines elsewhere.
 
     ``written``: the files this run wrote, relative to ``root``. Returns
-    (kind, name, the other file) for each: ``model`` (another model file of
-    that name), ``model_yaml`` (another YAML describing the model) and
-    ``source`` (another YAML defining that source table).
+    (kind, name, the other file, TurboVault's file) for each: ``model``
+    (another model file of that name), ``model_yaml`` (another YAML
+    describing the model) and ``source`` (another YAML defining that source
+    table).
+
+    The project's files are walked once, and a YAML file is parsed only when
+    a ``name:`` in it is one TurboVault wrote: a large project has many.
     """
     folders = _model_paths(root)
-    ours = {root / path for path in written}
-    models = {Path(p).stem for p in written if p.endswith(".sql")}
-    sources: set[tuple[str, str]] = set()
-    described: set[str] = set()
-    for path in ours:
+    ours = {root / path: path for path in written}
+    models = {Path(p).stem: p for p in sorted(written) if p.endswith(".sql")}
+    sources: dict[tuple[str, str], str] = {}
+    described: dict[str, str] = {}
+    for path, relative in sorted(ours.items()):
         if path.suffix in (".yml", ".yaml"):
             data = _yaml(path)
             for source in _entries(data, "sources"):
                 for table in _entries(source, "tables"):
-                    sources.add((str(source.get("name")), str(table.get("name"))))
-            described.update(str(m.get("name")) for m in _entries(data, "models"))
-    found: list[tuple[str, str, str]] = []
-    for path in _files(folders, ".sql", ".py"):
-        if path not in ours and path.stem in models:
-            found.append(("model", path.stem, path.relative_to(root).as_posix()))
-    for path in _files(folders, ".yml", ".yaml"):
+                    key = (str(source.get("name")), str(table.get("name")))
+                    sources.setdefault(key, relative)
+            for model in _entries(data, "models"):
+                described.setdefault(str(model.get("name")), relative)
+    # A model or source table defined again has a `name:` line of its own
+    names = set(described) | {table for _source, table in sources}
+    found: list[tuple[str, str, str, str]] = []
+    for path in _files(folders, ".sql", ".py", ".yml", ".yaml"):
         if path in ours:
             continue
-        data = _yaml(path)
         relative = path.relative_to(root).as_posix()
+        if path.suffix in (".sql", ".py"):
+            if path.stem in models:
+                found.append(("model", path.stem, relative, models[path.stem]))
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not names & set(_NAME_LINE.findall(text)):
+            continue  # defines nothing TurboVault wrote
+        data = _yaml(path, text)
         for model in _entries(data, "models"):
             name = str(model.get("name"))
             if name in described:
-                found.append(("model_yaml", name, relative))
+                found.append(("model_yaml", name, relative, described[name]))
         for source in _entries(data, "sources"):
             for table in _entries(source, "tables"):
                 key = (str(source.get("name")), str(table.get("name")))
                 if key in sources:
-                    found.append(("source", ".".join(key), relative))
+                    found.append(("source", ".".join(key), relative, sources[key]))
     return found

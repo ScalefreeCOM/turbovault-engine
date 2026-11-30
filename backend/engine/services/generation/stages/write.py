@@ -23,12 +23,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
 from engine.services.generation.dbt_target import (
     PROJECT_FILES,
+    RECORD,
     defined_twice,
     kept_sources,
     read_record,
@@ -41,6 +42,7 @@ from engine.services.generation.types import (
     GeneratedArtifact,
     GenerationOptions,
     Issue,
+    IssueLocation,
     OutputType,
 )
 
@@ -170,6 +172,7 @@ def _write_project(
                     + ", e.g. a model named and placed like a sources file. "
                     "Nothing was written."
                 ),
+                location=_files_at(*dict.fromkeys(paths)),
             )
             for paths in collisions
         ]
@@ -200,6 +203,7 @@ def _write_project(
                     code=Code.WRITE_PATH_OUTSIDE_OUTPUT,
                     stage="write",
                     message=f"Refused to write outside the output folder: {a.path}",
+                    location=_files_at(Path(a.path).as_posix()),
                 )
             )
             continue
@@ -227,6 +231,7 @@ def _write_project(
                     code=Code.WRITE_PATH_COLLISION,
                     stage="write",
                     message=f"Two artifacts targeted the same path: {a.path}",
+                    location=_files_at(relative),
                 )
             )
             continue
@@ -241,6 +246,7 @@ def _write_project(
                     code=Code.WRITE_IO_ERROR,
                     stage="write",
                     message=f"Could not write {a.path}: {exc}",
+                    location=_files_at(relative),
                 )
             )
             continue
@@ -271,6 +277,7 @@ def _write_project(
                         f"{a.path} was created with placeholder values — "
                         "fill in your connection details before running sqlmesh plan."
                     ),
+                    location=_files_at(relative),
                 )
             )
 
@@ -287,6 +294,7 @@ def _write_project(
                     + ", ".join(replaced[:5])
                     + (", ..." if len(replaced) > 5 else "")
                 ),
+                location=_files_at(*replaced),
             )
         )
     # A dbt project whose own dbt_project.yml was kept: noted, so the CLI
@@ -373,6 +381,10 @@ def _keep_project_sources(full: Path, content: str, output_path: Path) -> list[I
                 + (", ..." if len(tables) > 5 else "")
                 + f") are kept in {target.relative_to(output_path).as_posix()}"
             ),
+            location=_files_at(
+                full.relative_to(output_path).as_posix(),
+                target.relative_to(output_path).as_posix(),
+            ),
         )
     ]
 
@@ -388,13 +400,43 @@ def _stale_files(
     Reported; deleted with ``remove_stale_files`` while unchanged since
     TurboVault wrote them. A file changed since stays and leaves the record:
     it is the project's now. Unchanged ones stay in the record until deleted.
+
+    The record is a file of the dbt project, which anyone committing to it
+    controls: an entry that is absolute or leads outside the output folder
+    (``..``, a symbolic link) is ignored and reported, never read or deleted.
+
+    A run of part of the model (an entity selection) doesn't know which of
+    the other files are still generated: it reports none and keeps their
+    entries as they are.
     """
     issues: list[Issue] = []
+    output_root = output_path.resolve()
+    partial = _is_partial(options)
     for relative, written_checksum in sorted(previous.items()):
         if relative in record:
             continue
         full = output_path / relative
+        if PurePosixPath(relative).is_absolute() or not full.resolve().is_relative_to(
+            output_root
+        ):
+            issues.append(
+                make_issue(
+                    severity="warning",
+                    code=Code.WRITE_RECORD_ENTRY_IGNORED,
+                    stage="write",
+                    message=(
+                        f"The record of generated files ({RECORD}) lists "
+                        f"'{relative}', which is outside the output folder: "
+                        "ignored and dropped from the record"
+                    ),
+                    location=_files_at(RECORD),
+                )
+            )
+            continue
         if not full.is_file():
+            continue
+        if partial:
+            record[relative] = written_checksum
             continue
         if file_checksum(full.read_bytes()) != written_checksum:
             issues.append(
@@ -406,6 +448,7 @@ def _stale_files(
                         f"{relative}: TurboVault no longer generates it, and it "
                         "was changed since TurboVault wrote it, so it stays"
                     ),
+                    location=_files_at(relative),
                 )
             )
             continue
@@ -417,6 +460,7 @@ def _stale_files(
                     code=Code.WRITE_STALE_FILE_REMOVED,
                     stage="write",
                     message=f"{relative}: TurboVault no longer generates it; deleted",
+                    location=_files_at(relative),
                 )
             )
             continue
@@ -430,9 +474,23 @@ def _stale_files(
                     f"{relative}: TurboVault generated it before and no longer "
                     "does. Delete it, or generate with --remove-stale-files"
                 ),
+                location=_files_at(relative),
             )
         )
     return issues
+
+
+def _is_partial(options: GenerationOptions) -> bool:
+    """Whether the run generates part of the model (an entity selection)."""
+    selection = options.entity_selection
+    return selection is not None and (
+        selection.only_entities is not None or not selection.is_unrestricted()
+    )
+
+
+def _files_at(*paths: str) -> IssueLocation:
+    """An issue's location: files of the output folder."""
+    return IssueLocation(paths=list(paths))
 
 
 def _defined_twice(written: list[GeneratedArtifact], output_path: Path) -> list[Issue]:
@@ -447,7 +505,7 @@ def _defined_twice(written: list[GeneratedArtifact], output_path: Path) -> list[
         if a.path and Path(a.path).is_absolute() and a.kind != "zip"
     }
     issues = []
-    for kind, name, other in defined_twice(output_path, paths):
+    for kind, name, other, ours in defined_twice(output_path, paths):
         what = {
             "model": f"Model '{name}' is defined twice: by TurboVault and in {other}",
             "model_yaml": (
@@ -466,6 +524,7 @@ def _defined_twice(written: list[GeneratedArtifact], output_path: Path) -> list[
                 ),
                 stage="write",
                 message=f"{what}. dbt needs one: remove one of them.",
+                location=_files_at(ours, other),
             )
         )
     return issues
