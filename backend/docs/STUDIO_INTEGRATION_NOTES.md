@@ -41,8 +41,9 @@ section is completed when the Engine change lands). Items 1–3 were released in
 | 29 | [Every setting a dbt project tells, also the ones that match](#29-every-setting-a-dbt-project-tells-also-the-ones-that-match) | Released 0.25.0 (PR #245) | Show what the import found next to the project's settings, matching or not; read `current` and `source` instead of comparing yourself |
 | 30 | [dbt import feedback: YAML with tabs, column types, tests, shared pre-stages](#30-dbt-import-feedback-yaml-with-tabs-column-types-tests-shared-pre-stages) | In review | The tests setting now works (template variable `generate_tests`); an action for another stage on a pre-stage |
 | 31 | [Business Vault left out; groups below kind folders; source systems by name](#31-business-vault-left-out-groups-below-kind-folders-source-systems-by-name) | In review | Two dbt import options; source systems unique by name instead of by schema (Studio's checks, messages); copy for `dbt.models_left_out`; a minor Engine release (0.26.0) |
+| 32 | [Link Hubs by relationships tests; Data Vault models without datavault4dbt; dispatch](#32-link-hubs-by-relationships-tests-data-vault-models-without-datavault4dbt-dispatch) | In review | A project setting (`datavault4dbt_dispatch`, a list); copy for `dbt.entity_not_datavault4dbt` and `dbt.macros_overridden` |
 
-Background for items 4–23, 27–28 and 30–31: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
+Background for items 4–23, 27–28 and 30–32: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 ---
 
@@ -1368,4 +1369,54 @@ several systems from one schema, one dbt source each, and the import merged them
   name or the id instead.
 - Tell users: a project upgraded with migration `0030` may have systems renamed to `<name> (<schema>)` where two
   had one name.
+
+---
+
+## 32. Link Hubs by relationships tests; Data Vault models without datavault4dbt; dispatch
+
+**Status:** In review. Spec D34–D36. Ships with item 31 (minor release).
+
+### A link's Hubs by its relationships tests (D34)
+
+A link's foreign hash key that matches no Hub's hash key, or several, takes the Hub the link's `relationships`
+test on that column names (`to: ref('customer_h')`). With such a test nothing is guessed. Before, a key naming
+no Hub could be taken for the one Hub the link already references, which made a link to two Hubs a self-link.
+A tested model that isn't an imported Hub still leaves the link out (`dbt.link_hub_ambiguous`). The message now
+says why: in a left-out folder, no datavault4dbt hub macro, another macro, a skipped Hub, or a model of another
+project.
+
+**Studio:** nothing.
+
+### Data Vault models built without datavault4dbt (D35)
+
+A model without a Data Vault call that sits among the Data Vault gets the warning `dbt.entity_not_datavault4dbt`
+instead of the info `dbt.model_not_mapped`. "Among the Data Vault" means in a folder with Hubs, Links,
+Satellites, PITs or reference tables built with datavault4dbt, or read by one (ref() or a relationships test).
+It isn't imported and stays in the dbt project.
+
+**Studio:** copy and Troubleshooting for `dbt.entity_not_datavault4dbt`; in the import review, group it with the
+warnings.
+
+### dispatch for datavault4dbt (D36)
+
+dbt (1.12, checked) searches the root project before an installed package's namespace when `dbt_project.yml`
+has no `dispatch` for it. So a dbt project's own versions of datavault4dbt's macros (`default__hub` in
+`macros/`) apply when TurboVault generates into that dbt project. A package of the team's own needs a
+`dispatch:`.
+
+- New project setting `datavault4dbt_dispatch` (runtime config field; `config.yml` `dbt_project:`): a list of
+  packages dbt searches for datavault4dbt's macros before datavault4dbt. Set, the generated `dbt_project.yml`
+  gets `dispatch: [{macro_namespace: datavault4dbt, search_order: [..., datavault4dbt]}]`. That replaces a
+  dispatch for datavault4dbt in `dbt_project_settings` and keeps other namespaces'. Empty (default): nothing is
+  written. dbt only (`frameworks.DBT_ONLY_SETTINGS`).
+- The dbt import suggests it from the project's dispatch for datavault4dbt (the packages before datavault4dbt in
+  its `search_order`). That dispatch entry leaves the suggested `dbt_project_settings`.
+- New issue code `dbt.macros_overridden` (info): the project's own versions of datavault4dbt's macros, with their
+  files.
+
+**Studio:**
+- A project setting (and workspace default, if Studio inherits dbt settings) "Packages searched before
+  datavault4dbt": a list of package names. Pass it to the runtime config, mark it dbt-only, offer it in the dbt
+  import's settings step, and keep it in the dbt project files preview.
+- Copy for `dbt.macros_overridden`.
 
