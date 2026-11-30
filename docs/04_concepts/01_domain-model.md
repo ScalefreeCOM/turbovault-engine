@@ -74,7 +74,9 @@ These tables represent the **upstream source systems** and their physical schema
 
 ### 3.1 `source_system`
 
-Describes a physical source system (database/schema) and a human-readable name.
+Describes a source system: a human-readable name, unique in the project, and the schema (and database)
+its tables live in. Several systems may share a schema, as several dbt sources may; generation writes a
+dbt source per system.
 
 | Field            | Type       | Required | Description                                   |
 | ---------------- | ---------- | -------- | --------------------------------------------- |
@@ -82,7 +84,7 @@ Describes a physical source system (database/schema) and a human-readable name.
 | project_id       | identifier | ✓ (FK)  | FK to `Project` (scopes the source system). |
 | schema_name      | string     | ✓       | Schema name in the source system.             |
 | database_name    | string     |          | Optional database name (if applicable).       |
-| name             | string     | ✓       | Human-readable name for this source system.   |
+| name             | string     | ✓       | Human-readable name for this source system; unique in the project. |
 | description      | string     |          | Optional description of the source system.    |
 | record_source_value | string  |          | Record source of the system's tables that set none. |
 | static_part_of_record_source | string |   | Static part of the record source of the system's tables that set none. |

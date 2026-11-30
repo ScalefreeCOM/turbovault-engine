@@ -60,6 +60,9 @@ package-specific part separate so an AutomateDV adapter can be added.
 | D28 | **The project's settings are inferred and suggested.** Extends D22 beyond naming: the import suggests the settings most of the project's models follow (layer schemas, also none, and materializations; the tables' default record source, load date and static part, placeholders and all; stage options; the delivery method; `add_default_tags`; folder patterns per layer and kind) and copies its `dbt_project.yml` and package files (`dbt_packages`, written into the generated `packages.yml` with datavault4dbt). Suggestions are keyed by runtime config field (`project_settings.suggestions`), one `dbt.setting_suggested` info each; nothing is applied. Entities store only what differs from the settings in effect (also record source, load date, static part and delivery method). Projects whose raw vault sits in subject folders (`models/rdv/<subject>/`) get groups from them when tags and TurboVault's folders give none. | 2026-11-14 |
 | D29 | **#235's output attributes, consolidated.** #235 (merged to `main` first, at the user's wish) implemented issue #442 with a `generation_config` JSON field per entity. This branch keeps its `ModelOutput` rows (D20), which the dbt import writes, and adds a `framework` column (`dbt`) so another output gets rows of its own. Kept from #235: the JSON format (`generation_config`, keyed by framework and kind, with `file_path` relative to `models/` and `custom_config_json`), the refresh of unedited workspace templates (migration 0020, plus 0027 for #235's own version), the write-stage checks (`write.path_collision` before anything is written, `write.path_outside_output`), template filters and tests. Migration 0026 moves stored `generation_config` values onto rows and drops the fields. Tags keep D26's meaning (added to the defaults); `--standard-folders` (D27) replaces `--standard-paths`; one set of value rules (`engine.models.output_attributes`) serves the rows and the JSON format, accepting what real projects use (e.g. Jinja schema expressions). | 2026-11-17 |
 | D30 | **Everything found is reported, not only what differs.** Extends D28: `project_settings.found` lists every setting the import infers or copies, those the project already follows too, each with the project's `current` value and, for a copied value, its `source` file. `suggestions` is unchanged. A caller shows the dbt project's conventions as a whole (TurboVault Studio's import review), not only the changes. | 2026-11-26 |
+| D31 | **The Business Vault is left out.** A Business Vault builds business Hubs, Links and Satellites with the Raw Vault's datavault4dbt macros, which the import took for Raw Vault entities. Models in a folder named like a Business Vault (`business_vault`, `businessvault`, `business_data_vault`, `bv`, `bdv`, anything ending in `_business_vault`, after a leading number such as `40_`) are left out, except what TurboVault models there itself: PITs, reference tables and snapshot controls. `DbtSource.import_business_vault` imports them anyway; `DbtSource.exclude_folders` leaves out more folders, whose models aren't read at all. One `dbt.models_left_out` info per folder. | 2026-11-30 |
+| D32 | **Subject folders below kind folders are groups.** Extends D28: an entity's subject folder is the first folder below the one all Hubs, Links and Satellites share that isn't named after a kind of model, so `models/raw_vault/hubs/customer/` gives the group `customer`. Folder patterns follow per kind (`folders.hub = models/raw_vault/hubs/[[ group ]]`). | 2026-11-30 |
+| D33 | **Source systems are identified by their name.** TurboVault had one source system per schema, so dbt sources sharing a schema became one system. A system is now unique by its name in the project (Engine migration 0030), and the import makes one per dbt source. All imports match the project's systems by name; a new name is a rename only where that is unambiguous (one system in its schema, one new name for it). | 2026-11-30 |
 
 ---
 
@@ -257,9 +260,9 @@ source or load date, it is set on the system (value inheritance).
 
 As implemented (4b-1):
 
-- Systems are identified by schema and database, like TurboVault's: dbt sources sharing a schema become one
-  system named after the first (`dbt.parameter_unsupported`, once per pair). The database is stored only when
-  the source sets one (`unrendered_database`); the target's default isn't.
+- A system per dbt source, identified by its name like TurboVault's (D33); several may share a schema.
+  (Until D33, dbt sources sharing a schema became one system.) The database is stored only when the source
+  sets one (`unrendered_database`); the target's default isn't.
 - Columns keep the YAML's spelling and type; the catalog adds types and the columns the YAML lacks, in the
   warehouse's order. A table named differently from its `identifier` is reported: TurboVault's sources.yml
   names tables only.
@@ -280,14 +283,15 @@ As implemented (4b-1):
 - Several stages may read one model (e.g. one stage per nested object of a source): each gets a pre-stage of
   its own, named after the stage, whose stored `prestage` name is that model. The stage named like the model
   keeps the plain pre-stage. Generation accepts pre-stages sharing a model name (after 0.25.0; until then it
-  reported `validate.model.duplicate_name`), and so does a model output stored for one. A dbt source read by two stages can't be expressed (TurboVault has one stage per
-  source table): the second stage is skipped with a suggestion to read the source through a pre-stage.
+  reported `validate.model.duplicate_name`), and so does a model output stored for one. A dbt source read by
+  two stages can't be expressed (TurboVault has one stage per source table): the second stage is skipped with
+  a suggestion to read the source through a pre-stage.
 - As implemented (Phase 5):
   - A pre-stage that reads no sources (a seed, or a model reading none) has no lineage to name its system.
     It belongs to the system its stage's name gives (`stg__crm__countries` under the stage naming pattern:
     `crm`), else to one named after its folder. That system is found by name, so a dbt source of the name
-    joins it. TurboVault keeps one source system per schema, and dbt gives such a system none. It is placed in
-    a schema of its name until a dbt source of the name gives it its own.
+    joins it. dbt gives such a system no schema: it is placed in a schema of its name until a dbt source of
+    the name gives it its own.
   - A seed's columns take their types from its `column_types` config when the catalog and YAML give none;
     columns only that config names are added.
   - `dbt.prestage_maintained_in_dbt` says what stays in the dbt project: its model, the seed, the dbt
@@ -370,7 +374,9 @@ warning).
   `models/NN_business_vault/pits/<group>/`) and is spelled like a tag that matches it (TurboVault tags a
   model with its group); otherwise the group is the one tag that is neither a default tag of the model's
   template nor a word naming a layer or kind of model (`hub`, `satellite`, `raw_vault`, ...). When
-  neither gives any group, the project's subject folders do (D28, §8.1): `models/rdv/<subject>/`.
+  neither gives any group, the project's subject folders do (D28, §8.1): `models/rdv/<subject>/`, also
+  below kind folders (D32): `models/rdv/hubs/<subject>/`.
+- Models of the Business Vault are left out, except PITs, reference tables and snapshot controls (D31).
 - Descriptions of sources, columns and models are imported, except the defaults TurboVault's templates
   write (§12). Tests are not imported (TurboVault generates its own).
 - Tags and other configs are kept in the output attributes (§9.1).

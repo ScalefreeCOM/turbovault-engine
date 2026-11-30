@@ -40,8 +40,9 @@ section is completed when the Engine change lands). Items 1–3 were released in
 | 28 | [What only the dbt output applies](#28-what-only-the-dbt-output-applies) | Released 0.25.0 (PR #244) | Mark dbt-only fields and settings from `frameworks`; show `render.sqlmesh.settings_ignored` |
 | 29 | [Every setting a dbt project tells, also the ones that match](#29-every-setting-a-dbt-project-tells-also-the-ones-that-match) | Released 0.25.0 (PR #245) | Show what the import found next to the project's settings, matching or not; read `current` and `source` instead of comparing yourself |
 | 30 | [dbt import feedback: YAML with tabs, column types, tests, shared pre-stages](#30-dbt-import-feedback-yaml-with-tabs-column-types-tests-shared-pre-stages) | In review | The tests setting now works (template variable `generate_tests`); an action for another stage on a pre-stage |
+| 31 | [Business Vault left out; groups below kind folders; source systems by name](#31-business-vault-left-out-groups-below-kind-folders-source-systems-by-name) | In review | Two dbt import options; source systems unique by name instead of by schema (Studio's checks, messages); copy for `dbt.models_left_out`; a minor Engine release (0.26.0) |
 
-Background for items 4–23 and 27–28: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
+Background for items 4–23, 27–28 and 30–31: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 ---
 
@@ -1303,3 +1304,68 @@ Engine then refused them:
 **Studio:** an action that adds another stage on a pre-stage: a new pre-stage table (its own physical name, unique
 in its source system) with the columns the stage reads, and a `ModelOutput(kind="prestage", model_name=<the
 model>)`, validated with `full_clean()`.
+
+---
+
+## 31. Business Vault left out; groups below kind folders; source systems by name
+
+**Status:** In review. Spec D31–D33. **Breaking change** (source systems), so a minor release: Studio's pin
+`>=0.25.0,<0.26.0` has to move. Migration `0030_source_systems_unique_by_name`.
+
+### The Business Vault is left out (D31)
+
+A Business Vault builds business Hubs, Links and Satellites with the Raw Vault's datavault4dbt macros, so the
+dbt import took them for Raw Vault entities. Models in a folder named like a Business Vault (`business_vault`,
+`businessvault`, `business_data_vault`, `bv`, `bdv`, anything ending in `_business_vault`, after a leading
+number such as `40_`) are now left out, except what TurboVault models there itself: PITs, reference tables and
+snapshot controls. A model there that can't be read keeps its error.
+
+`DbtSource` has two new fields:
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `import_business_vault` | `False` | Import the Business Vault's Hubs, Links and Satellites too |
+| `exclude_folders` | `[]` | Folders of the dbt project whose models aren't imported (not even read), relative to the project, e.g. `models/marts` |
+
+New issue code `dbt.models_left_out` (info, parse stage): one per folder, with the count per macro, located at
+the folder (`IssueLocation.file`). It replaces a `dbt.model_not_mapped` note per model of those folders.
+
+**Studio:**
+- On the dbt import's files step: a switch "Import the Business Vault's Hubs, Links and Satellites" (off) and a
+  list of folders to leave out; pass both into `DbtSource`.
+- Copy and Troubleshooting for `dbt.models_left_out`.
+
+### Groups below kind folders (D32)
+
+A project laid out as `models/raw_vault/hubs/customer/`, `models/raw_vault/satellites/customer/` got no groups.
+An entity's subject folder is now the first folder below the one all Hubs, Links and Satellites share that
+isn't named after a kind of model. The folder patterns follow per kind
+(`folders.hub = models/raw_vault/hubs/[[ group ]]`), so the models store no folder of their own once the
+suggestions are applied.
+
+**Studio:** nothing; such projects get groups and per-kind folder suggestions (`folders.hub`, `folders.link`,
+`folders.satellite`, ...), which Studio's settings step already shows.
+
+### Source systems are identified by their name (D33)
+
+TurboVault had one source system per schema (unique project, schema and database). A dbt project often reads
+several systems from one schema, one dbt source each, and the import merged them.
+
+- `SourceSystem` is unique by its name in the project (constraint `source_system_name_per_project`). Several
+  systems may share a schema. Migration `0030` first renames names that weren't unique, keeping the oldest:
+  `<name> (<schema>)`, numbered if that is taken.
+- Every import matches the project's systems by name. A name the project doesn't have is the project's system in
+  its schema when that is unambiguous (one system there not matched by another name of the file, one new name
+  for it): a rename, as before. Otherwise it is a new system. Source tables are matched within their system.
+- The dbt import makes a system per dbt source. The warning that two dbt sources read one schema is gone.
+- Generation writes a dbt source per system; two in one schema are two `sources:` entries with the same
+  `schema`. Two names giving the same dbt source name are still `NAM_008` (error).
+
+**Studio:**
+- `create_source_system` (and any update or rename) refuses a duplicate **name**, not a second system in a schema
+  (today: `duplicate_source_system` on `schema_name`). Move the error to the `name` field.
+- Check where else Studio identifies a system by its schema (for example the connectors' handoff) and use the
+  name or the id instead.
+- Tell users: a project upgraded with migration `0030` may have systems renamed to `<name> (<schema>)` where two
+  had one name.
+

@@ -79,9 +79,10 @@ file doesn't list is a separate prejoin: kept by `merge`, deleted by
 stage column the same name: the second one's column is reported and left
 out.
 
-A source system is identified by its schema and database. A new name in
-the file for the same schema renames the system rather than creating a new
-one.
+A source system is identified by its name; several may share a schema. A
+name the project doesn't have yet renames the project's system in that
+schema when that is unambiguous: one system there that no other name of the
+file matches, and one new name for it. Otherwise it is a new system.
 
 **Choose `merge`** to add or correct entities while preserving everything
 else in the project. This is the safe default for iterative workflows.
