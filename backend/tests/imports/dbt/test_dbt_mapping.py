@@ -1914,3 +1914,104 @@ def test_excluded_folders_are_not_read(tmp_path):
         "out: it stays in the dbt project"
     }
     assert not [i for i in issues if i.code == "dbt.model_render_failed"]
+
+
+# ---------------------------------------------------------------------------
+# A link's Hubs by its relationships tests
+# ---------------------------------------------------------------------------
+
+
+def relationship(model_name: str, column: str, to: str) -> tuple[str, dict[str, Any]]:
+    """A relationships test: ``model_name.column`` references ``to``."""
+    unique_id = f"test.{PROJECT}.relationships_{model_name}_{column}__{to}"
+    return unique_id, {
+        "resource_type": "test",
+        "package_name": PROJECT,
+        "name": f"relationships_{model_name}_{column}__{to}",
+        "column_name": column,
+        "attached_node": f"model.{PROJECT}.{model_name}",
+        "test_metadata": {
+            "name": "relationships",
+            "kwargs": {
+                "to": f"ref('{to}')",
+                "field": "hk",
+                "column_name": column,
+                "model": f"{{{{ get_where_subquery(ref('{model_name}')) }}}}",
+            },
+        },
+        "depends_on": {
+            "nodes": [f"model.{PROJECT}.{to}", f"model.{PROJECT}.{model_name}"]
+        },
+    }
+
+
+def _party_link(tmp_path: Path, *extra) -> Path:
+    """order_party_l's foreign hash key hk_party names no Hub."""
+    stage = model(
+        "stg__crm__orders",
+        STG_ORDERS[1]["raw_code"].replace(
+            "hashed_columns:\n",
+            "hashed_columns:\n    hk_party:\n        - CUSTOMER_ID\n",
+        ),
+        folder="models/staging",
+    )
+    link = model(
+        "order_party_l",
+        dv(
+            "link",
+            """
+            link_hashkey: hk_order_customer_l
+            foreign_hashkeys:
+                - hk_order_h
+                - hk_party
+            source_models: stg__crm__orders
+            """,
+        ),
+    )
+    return write_manifest(
+        tmp_path,
+        [STG_CUSTOMER, stage, CUSTOMER_H, ORDER_H, link, *extra],
+        [CUSTOMER, ORDERS],
+    )
+
+
+def _hubs_of(link) -> list[tuple[str, str]]:
+    return [
+        (r.hub_physical_name, r.hub_hashkey_alias_in_link) for r in link.hub_references
+    ]
+
+
+def test_without_a_test_a_key_naming_no_hub_is_guessed(tmp_path):
+    """The one Hub the link already references: taken for a self-link."""
+    domain, _ = map_manifest(_party_link(tmp_path))
+
+    assert _hubs_of(domain.links["order_party_l"]) == [
+        ("order_h", ""),
+        ("order_h", "hk_party"),
+    ]
+
+
+def test_a_relationships_test_names_the_hub(tmp_path):
+    test = relationship("order_party_l", "hk_party", "customer_h")
+
+    domain, issues = map_manifest(_party_link(tmp_path, test))
+
+    assert _hubs_of(domain.links["order_party_l"]) == [
+        ("order_h", ""),
+        ("customer_h", "hk_party"),
+    ]
+    assert "dbt.link_hub_ambiguous" not in codes(issues)
+
+
+def test_a_tested_model_that_isnt_a_hub_is_named(tmp_path):
+    party = model("party_h", "select 1 as hk_party")
+    test = relationship("order_party_l", "hk_party", "party_h")
+
+    domain, issues = map_manifest(_party_link(tmp_path, party, test))
+
+    assert "order_party_l" not in domain.links
+    (error,) = [i for i in issues if i.code == "dbt.link_hub_ambiguous"]
+    assert (
+        "references 'party_h' (relationships test), which isn't imported as a "
+        "Hub: it doesn't use datavault4dbt's hub macro; the link is left out"
+    ) in error.message

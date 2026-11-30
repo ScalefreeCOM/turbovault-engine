@@ -46,6 +46,11 @@ _REFERABLE = frozenset({"model", "seed", "snapshot"})
 
 _MACRO_DEFINITION = re.compile(r"\s*\{%-?\s*macro\b")
 
+# A relationships test's model: ``ref('customer_h')``, ``ref('pkg', 'x')``
+_REF_CALL = re.compile(r"ref\(\s*(?:['\"][^'\"]+['\"]\s*,\s*)?['\"]([^'\"]+)['\"]")
+# dbt's relationships test, and dbt_utils' variant with a condition
+_RELATIONSHIPS_TESTS = frozenset({"relationships", "relationships_where"})
+
 # Folder names of a Business Vault, after a leading number ("40_") is removed.
 _BUSINESS_VAULT_FOLDERS = frozenset(
     {
@@ -177,6 +182,11 @@ class ProjectIndex:
             # The root project's sources win over a package's of the same name
             if key not in self._sources or node.get("package_name") == root:
                 self._sources[key] = {**node, "unique_id": unique_id}
+        # Relationships tests: (model, lowercased column) -> the models the
+        # column references
+        self._relationships: dict[tuple[str, str], list[str]] = {}
+        for node in artifacts.nodes.values():
+            self._add_relationship(node)
 
     # -- capturing ------------------------------------------------------------
 
@@ -326,6 +336,38 @@ class ProjectIndex:
             ),
             None,
         )
+
+    def _add_relationship(self, node: dict[str, Any]) -> None:
+        """Note a relationships test: a column referencing another model's."""
+        meta = node.get("test_metadata") or {}
+        if node.get("resource_type") != "test" or meta.get("name") not in (
+            _RELATIONSHIPS_TESTS
+        ):
+            return
+        kwargs = meta.get("kwargs") or {}
+        column = str(node.get("column_name") or kwargs.get("column_name") or "")
+        tested = node.get("attached_node")
+        if not tested:
+            # Before dbt 1.5: the model is the one the test's `model` refs
+            model = _REF_CALL.search(str(kwargs.get("model") or ""))
+            tested = self._model_id(model.group(1)) if model else None
+        to = _REF_CALL.search(str(kwargs.get("to") or ""))
+        target = self._model_id(to.group(1)) if to else None
+        if not (column and tested and target) or target == tested:
+            return
+        targets = self._relationships.setdefault((str(tested), column.lower()), [])
+        if target not in targets:
+            targets.append(target)
+
+    def _model_id(self, name: str) -> str | None:
+        """The unique id of the model, seed or snapshot a ref() names."""
+        candidates = self._referable.get(name) or []
+        return str(candidates[0]["unique_id"]) if candidates else None
+
+    def referenced(self, unique_id: str, column: str) -> list[str]:
+        """The models a column of a model references by relationships tests
+        (unique ids)."""
+        return list(self._relationships.get((unique_id, column.lower()), []))
 
     def upstream_sources(self, unique_id: str) -> list[dict[str, Any]]:
         """The source tables a node reads, directly or through other nodes.

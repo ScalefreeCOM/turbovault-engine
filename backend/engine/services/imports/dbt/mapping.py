@@ -1599,11 +1599,14 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
     ) -> tuple[_HubInfo, str] | None:
         """The Hub a foreign hash key references, and the alias it has.
 
-        Matched by the Hub's hash key. An aliased reference (e.g. the second
-        Hub of a self-link) is matched, among the Hubs with as many business
-        keys as the stage hashes into it, by a Hub the stages load under that
-        hash key, else the Hub the key names (the longest name it contains),
-        else the one Hub the link already references.
+        Matched by the Hub's hash key, else by the link's relationships test
+        on the column (``to: ref('customer_h')``), which is the project's own
+        word: with one, nothing is guessed. Without, an aliased reference
+        (e.g. the second Hub of a self-link) is matched, among the Hubs with
+        as many business keys as the stage hashes into it, by a Hub the
+        stages load under that hash key, else the Hub the key names (the
+        longest name it contains), else the one Hub the link already
+        references.
         """
         stage_names = {stage.model.name for stage in stages}
         lowered = foreign_hashkey.lower()
@@ -1613,7 +1616,14 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             named = [h for h in named if stage_names & set(h.stages)] or named
         if len(named) == 1:
             return named[0], ""
-        if not named:
+        # A relationships test on the column names the Hub: no guessing
+        has_test = bool(self.index.referenced(model.unique_id, foreign_hashkey))
+        tested = self._tested_hubs(model, foreign_hashkey, named or standard)
+        if len(tested) == 1:
+            hub = tested[0]
+            aliased = (hub.hub.hashkey_name or "").lower() != lowered
+            return hub, foreign_hashkey if aliased else ""
+        if not named and not has_test:
             width = next(
                 (
                     len(hashed)
@@ -1658,20 +1668,67 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 parameter="foreign_hashkeys",
             )
             return None
+        missing = self._missing_hub(model, foreign_hashkey)
         self._issue(
             model,
             "error",
             Code.DBT_LINK_HUB_AMBIGUOUS,
             f"Link '{model.name}': the foreign hash key '{foreign_hashkey}' "
-            + ("matches several Hubs" if len(named) > 1 else "matches no imported Hub")
+            + (
+                missing
+                or (
+                    "matches several Hubs"
+                    if len(named) > 1
+                    else "matches no imported Hub"
+                )
+            )
             + "; the link is left out",
             parameter="foreign_hashkeys",
             suggestion=(
-                "Name the foreign hash key like the Hub's hash key, or import "
+                "Name the foreign hash key like the Hub's hash key, or add a "
+                "relationships test to the Hub on the link's column, or import "
                 "the Hub it references."
             ),
         )
         return None
+
+    def _tested_hubs(
+        self, model: DbtModel, column: str, candidates: list[_HubInfo]
+    ) -> list[_HubInfo]:
+        """The candidate Hubs the link's relationships tests on ``column``
+        reference."""
+        names = {
+            self.index.models[target].name
+            for target in self.index.referenced(model.unique_id, column)
+            if target in self.index.models
+        }
+        return [hub for hub in candidates if hub.model.name in names]
+
+    def _missing_hub(self, model: DbtModel, column: str) -> str | None:
+        """Why the model a link's relationships test references on ``column``
+        isn't an imported Hub, or None without such a test."""
+        targets = self.index.referenced(model.unique_id, column)
+        if not targets:
+            return None
+        target = targets[0]
+        referenced = self.index.models.get(target)
+        name = referenced.name if referenced else target.split(".")[-1]
+        if target in self.index.left_out:
+            why = f"it is in the left-out folder '{self.index.left_out[target]}'"
+        elif referenced is None:
+            why = "it isn't a model of this dbt project"
+        elif referenced.macro is None:
+            why = "it doesn't use datavault4dbt's hub macro"
+        elif referenced.macro not in ("hub",):
+            why = f"it is a {referenced.macro}, not a Hub"
+        elif ("hub", name) in self.domain.skipped:
+            why = f"it was left out ({self.domain.skipped[('hub', name)].reason})"
+        else:
+            why = "its hash key is another one"
+        return (
+            f"references '{name}' (relationships test), which isn't imported as "
+            f"a Hub: {why}"
+        )
 
     # -- Satellites -------------------------------------------------------------
 
