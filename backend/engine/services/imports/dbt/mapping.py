@@ -2244,9 +2244,11 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         """Groups from the project's subject folders (spec D28).
 
         Below the folder all Hubs, Links and Satellites share (at least
-        ``models/<layer>``), most folders hold entities of several kinds: a
-        subject area each (``models/rdv/customer/``), not a kind of model
-        (``models/rdv/hubs/``). Every entity in one is in its group.
+        ``models/<layer>``), an entity's subject folder is the first one not
+        named after a kind of model: ``models/rdv/customer/`` or, below kind
+        folders, ``models/rdv/hubs/customer/``. Most of these hold entities
+        of several kinds (counting a name in every kind folder): a subject
+        area each, not a kind of model. Every entity in one is in its group.
         """
         core = {
             key: PurePosixPath(models[0].path).parent.parts
@@ -2263,27 +2265,28 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         depth = len(prefix)
         if depth < 2:
             return {}
+
+        def subject(parts: tuple[str, ...]) -> str | None:
+            if list(parts[:depth]) != prefix:
+                return None
+            return next(
+                (part for part in parts[depth:] if not is_kind_folder(part)), None
+            )
+
         kinds: dict[str, set[str]] = {}
         for key, parts in core.items():
-            if len(parts) > depth:
-                kinds.setdefault(parts[depth], set()).add(key[0])
-        subjects = {
-            name
-            for name, found in kinds.items()
-            if len(found) > 1 and not is_kind_folder(name)
-        }
+            name = subject(parts)
+            if name is not None:
+                kinds.setdefault(name, set()).add(key[0])
+        subjects = {name for name, found in kinds.items() if len(found) > 1}
         if len(kinds) < 2 or len(subjects) * 2 < len(kinds):
             return {}
         groups: dict[tuple[str, str], str] = {}
         for key, models in self._models_of.items():
             for model in models:
-                parts = PurePosixPath(model.path).parent.parts
-                if (
-                    len(parts) > depth
-                    and list(parts[:depth]) == prefix
-                    and not is_kind_folder(parts[depth])
-                ):
-                    groups[key] = parts[depth]
+                name = subject(PurePosixPath(model.path).parent.parts)
+                if name is not None:
+                    groups[key] = name
                     break
         return groups
 

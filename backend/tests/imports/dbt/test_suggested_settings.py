@@ -480,6 +480,48 @@ def test_vault_folders_may_follow_the_source_system(tmp_path):
     assert "hub" not in domain.hubs["customer_h"].outputs
 
 
+def test_subject_folders_below_kind_folders_become_groups(tmp_path):
+    from engine.services.runtime_config import EngineRuntimeConfig
+
+    path = write_manifest(
+        tmp_path,
+        [
+            STG_CUSTOMER,
+            STG_ORDERS,
+            configured(CUSTOMER_H, folder="models/raw_vault/hubs/customer"),
+            configured(CUSTOMER_S_V0, folder="models/raw_vault/02_satellites/customer"),
+            configured(CUSTOMER_S_V1, folder="models/raw_vault/02_satellites/customer"),
+            configured(ORDER_H, folder="models/raw_vault/hubs/order"),
+            configured(ORDER_CUSTOMER_L, folder="models/raw_vault/links/order"),
+        ],
+        [CUSTOMER, ORDERS],
+    )
+
+    domain, _ = map_manifest(path, EngineRuntimeConfig())
+
+    assert domain.groups == {"customer", "order"}
+    assert domain.hubs["customer_h"].group_name == "customer"
+    assert domain.satellites["customer_s"].group_name == "customer"
+    assert domain.links["order_customer_l"].group_name == "order"
+    # A folder pattern per kind, with the group below the kind's folder
+    found = suggestions(domain)
+    assert found["folders.hub"] == "models/raw_vault/hubs/[[ group ]]"
+    assert found["folders.satellite"] == "models/raw_vault/02_satellites/[[ group ]]"
+    assert found["folders.link"] == "models/raw_vault/links/[[ group ]]"
+
+    domain, _ = map_manifest(path, EngineRuntimeConfig().with_settings(found))
+
+    assert all(
+        output.folder is None
+        for entity in (
+            *domain.hubs.values(),
+            *domain.links.values(),
+            *domain.satellites.values(),
+        )
+        for output in (entity.outputs or {}).values()
+    )
+
+
 def test_folders_named_after_kinds_of_model_are_no_groups(tmp_path):
     path = write_manifest(
         tmp_path,
