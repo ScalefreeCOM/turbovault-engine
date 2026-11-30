@@ -19,7 +19,7 @@ be loaded into the sandbox (``project_macros``).
 
 Manifests are untrusted input: the sandbox blocks unsafe attribute access,
 templates get no loader and no file, network or environment access, and YAML
-is loaded with ``safe_load``.
+is loaded with a safe loader, the one dbt uses (``yaml_loading``).
 """
 
 from __future__ import annotations
@@ -33,6 +33,8 @@ import yaml
 from jinja2 import ChainableUndefined, Undefined
 from jinja2.exceptions import TemplateError
 from jinja2.sandbox import SandboxedEnvironment
+
+from engine.services.imports.dbt.yaml_loading import load_yaml
 
 # Packages whose macro calls are recorded.
 CAPTURED_PACKAGES = (
@@ -263,9 +265,7 @@ def _context(
         "source": lambda source_name, table: SourceRef(str(source_name), str(table)),
         "var": var,
         "env_var": env_var,
-        "fromyaml": lambda text, default=None: (
-            yaml.safe_load(text) if text else default
-        ),
+        "fromyaml": lambda text, default=None: (load_yaml(text) if text else default),
         "toyaml": lambda value, *args, **kwargs: yaml.safe_dump(value),
         "fromjson": lambda text, default=None: json.loads(text) if text else default,
         "tojson": lambda value, *args, **kwargs: json.dumps(value),

@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from engine.services.imports.dbt.yaml_loading import load_yaml
 from engine.services.imports.errors import Code, PipelineAbort, make_issue
 from engine.services.imports.types import IssueLocation
 
@@ -335,7 +336,7 @@ def _read_json(path: Path, what: str) -> dict[str, Any]:
 
 def _read_yaml(path: Path, what: str) -> dict[str, Any]:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = load_yaml(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise _abort(
             Code.SOURCE_UNREADABLE, f"Could not read {what}: {exc}", path

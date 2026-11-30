@@ -129,3 +129,16 @@ def test_catalog_columns_in_column_order(tmp_path):
         "NAME": "TEXT",
     }
     assert artifacts.catalog_columns("model.shop.unknown") is None
+
+
+def test_project_files_with_trailing_tabs_are_read(tmp_path):
+    """dbt reads its own files with libyaml, which accepts them."""
+    path = _write(tmp_path / "manifest.json", _manifest())
+    project = tmp_path / "dbt_project.yml"
+    project.write_text(
+        "name: shop\t\nvars:\t\n  entity: customer\t\n", encoding="utf-8"
+    )
+
+    artifacts = load_artifacts(DbtArtifactPaths(manifest=path, dbt_project=project))
+
+    assert artifacts.project_vars == {"entity": "customer"}
