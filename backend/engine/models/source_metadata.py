@@ -35,10 +35,11 @@ _DELIVERY_METHOD_HELP = (
 
 class SourceSystem(models.Model):
     """
-    Represents a physical source system (database/schema).
+    Represents a source system: a dbt source in generated projects.
 
-    Contains metadata about the source database and schema that will be
-    modeled into Data Vault structures.
+    Identified by its name, unique in the project. Its tables live in its
+    schema (and database); several systems may share a schema, as several
+    dbt sources may.
     """
 
     source_system_id = models.UUIDField(
@@ -138,7 +139,11 @@ class SourceSystem(models.Model):
 
     class Meta:
         db_table = "source_system"
-        unique_together = [["project", "schema_name", "database_name"]]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "name"], name="source_system_name_per_project"
+            )
+        ]
         ordering = ["name"]
 
     def __str__(self) -> str:

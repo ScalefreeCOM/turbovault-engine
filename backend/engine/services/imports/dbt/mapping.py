@@ -291,7 +291,6 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         )
         self.domain = DomainModel()
         self.issues: list[Issue] = []
-        self._systems_by_location: dict[tuple[str, str | None], DSourceSystem] = {}
         # Systems of pre-stages placed in a schema of their name (no dbt
         # source gave them one yet)
         self._placed_systems: set[str] = set()
@@ -498,8 +497,8 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
     ) -> DSourceSystem:
         """The source system of a dbt source (or, with ``name``, of a model).
 
-        Systems are identified by where they live, like TurboVault's: dbt
-        sources sharing a schema become one system, named after the first.
+        One per dbt source, by its name, like TurboVault's: several may read
+        one schema.
         """
         schema, database = self._location(node)
         system_name = (
@@ -507,50 +506,29 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             or self._source_spelling(node)
             or str(node.get("source_name") or schema)
         )
-        key = (schema.lower(), database.lower() if database else None)
-        system = self._systems_by_location.get(key)
-        named = self._system_named(system_name) if system is None else None
-        if named is not None and named.name in self._placed_systems:
-            # The pre-stages' system of that name: it lives where this source
-            # does
-            self._placed_systems.discard(named.name)
-            self._systems_by_location = {
-                k: v for k, v in self._systems_by_location.items() if v is not named
-            }
-            named.schema_name, named.database_name = schema, database
-            self._systems_by_location[key] = named
-            return named
-        if system is None:
-            system = DSourceSystem(
-                name=system_name,
-                schema_name=schema,
-                database_name=database,
-                description=(
-                    self._description(node.get("source_description"))
-                    if name is None
-                    else None
-                ),
-                # dbt sets these on stages only: tables inherit nothing else.
-                include_source_columns=CLEAR,
-                enable_ghost_records=CLEAR,
-                delivery_method=CLEAR,
-            )
-            self._systems_by_location[key] = system
-            self.domain.source_systems[system.name] = system
-        elif (
-            name is None
-            and system.name != system_name
-            and ("schema", system.name, system_name) not in self._warned
-        ):
-            self._warned.add(("schema", system.name, system_name))
-            self._issue(
-                None,
-                "warning",
-                Code.DBT_PARAMETER_UNSUPPORTED,
-                f"The dbt sources '{system.name}' and '{system_name}' read the same "
-                f"schema '{schema}': TurboVault keeps one source system, so "
-                f"'{system_name}' tables are generated as source('{system.name}', ...)",
-            )
+        system = self._system_named(system_name)
+        if system is not None:
+            if system.name in self._placed_systems:
+                # The pre-stages' system of that name: it lives where this
+                # source does
+                self._placed_systems.discard(system.name)
+                system.schema_name, system.database_name = schema, database
+            return system
+        system = DSourceSystem(
+            name=system_name,
+            schema_name=schema,
+            database_name=database,
+            description=(
+                self._description(node.get("source_description"))
+                if name is None
+                else None
+            ),
+            # dbt sets these on stages only: tables inherit nothing else.
+            include_source_columns=CLEAR,
+            enable_ghost_records=CLEAR,
+            delivery_method=CLEAR,
+        )
+        self.domain.source_systems[system.name] = system
         return system
 
     def _columns(
@@ -669,25 +647,20 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         name = named or folder or str(node.get("schema") or "")
         system = self._system_named(name)
         if system is None:
-            # A system is where it lives (one per schema), and dbt gives a
-            # system of pre-stages none: it is placed in a schema of its name,
-            # until a dbt source of the name gives it its own
+            # dbt gives a system of pre-stages no schema: it is placed in a
+            # schema of its name, until a dbt source of the name gives it its
+            # own
             _, database = self._location(node)
-            schema = dbt_source_name(name)
-            key = (schema.lower(), database.lower() if database else None)
-            system = self._systems_by_location.get(key)
-            if system is None:
-                system = DSourceSystem(
-                    name=name,
-                    schema_name=schema,
-                    database_name=database,
-                    include_source_columns=CLEAR,
-                    enable_ghost_records=CLEAR,
-                    delivery_method=CLEAR,
-                )
-                self._systems_by_location[key] = system
-                self._placed_systems.add(system.name)
-                self.domain.source_systems[system.name] = system
+            system = DSourceSystem(
+                name=name,
+                schema_name=dbt_source_name(name),
+                database_name=database,
+                include_source_columns=CLEAR,
+                enable_ghost_records=CLEAR,
+                delivery_method=CLEAR,
+            )
+            self._placed_systems.add(system.name)
+            self.domain.source_systems[system.name] = system
         return system
 
     def _system_named(self, name: str) -> DSourceSystem | None:

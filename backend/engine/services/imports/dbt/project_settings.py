@@ -783,10 +783,8 @@ class ProjectSettingsMapping:
         for node in self.artifacts.sources.values():
             if node.get("package_name") not in (None, self.artifacts.project_name):
                 continue
-            schema, database = self._location(node)
-            system = self._systems_by_location.get(
-                (schema.lower(), database.lower() if database else None)
-            )
+            name = self._source_spelling(node) or str(node.get("source_name") or "")
+            system = self._system_named(name) if name else None
             path = str(node.get("original_file_path") or "")
             if system is None or not path:
                 continue
