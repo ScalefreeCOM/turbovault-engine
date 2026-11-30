@@ -582,12 +582,17 @@ As implemented:
   - `render.project_needs_package` and `render.project_needs_vars`, for datavault4dbt, the
     `dbt_packages` and the `global_vars` the project lacks;
   - `write.stale_file`, `write.stale_file_removed` and `write.stale_file_changed`. A stale file is deleted
-    only while unchanged; a changed one becomes the project's own;
+    only while unchanged; a changed one becomes the project's own. A run of part of the model reports none
+    and keeps the record of the files it didn't select (issue #248);
+  - `write.record_entry_ignored`, for a record entry that is absolute or leads outside the folder: the
+    record is a committed file of the project, so such an entry is never read or deleted (issue #248);
   - `write.files_replaced`, for the project's files TurboVault replaced the first time;
   - `write.sources_kept`, when a replaced sources file declared tables TurboVault doesn't generate. Those are
     tables only the project's own models read (D16), and they stay in `<file>__kept.yml`;
   - `write.model_defined_twice` and `write.source_defined_twice`, for model files, model YAML and source
-    tables found elsewhere under the model paths.
+    tables found elsewhere under the model paths. Only YAML files with a `name:` TurboVault wrote are
+    parsed;
+  - every write issue about files names them in `location.paths` (issue #248).
 - **CLI default:** `turbovault generate --type dbt` writes into config.yml's `dbt_project.path` when it is set
   (D11); `--output` wins.
 - **Tested** by the round trip (§12), which also generates the imported project back into its dbt project.

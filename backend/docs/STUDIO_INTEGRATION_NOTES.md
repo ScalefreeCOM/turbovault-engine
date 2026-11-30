@@ -42,6 +42,7 @@ section is completed when the Engine change lands). Items 1–3 were released in
 | 30 | [dbt import feedback: YAML with tabs, column types, tests, shared pre-stages](#30-dbt-import-feedback-yaml-with-tabs-column-types-tests-shared-pre-stages) | In review | The tests setting now works (template variable `generate_tests`); an action for another stage on a pre-stage |
 | 31 | [Business Vault left out; groups below kind folders; source systems by name](#31-business-vault-left-out-groups-below-kind-folders-source-systems-by-name) | In review | Two dbt import options; source systems unique by name instead of by schema (Studio's checks, messages); copy for `dbt.models_left_out`; a minor Engine release (0.26.0) |
 | 32 | [Link Hubs by relationships tests; Data Vault models without datavault4dbt; dispatch](#32-link-hubs-by-relationships-tests-data-vault-models-without-datavault4dbt-dispatch) | In review | A project setting (`datavault4dbt_dispatch`, a list); copy for `dbt.entity_not_datavault4dbt` and `dbt.macros_overridden` |
+| 33 | [Generating into an existing dbt project: issue #248](#33-generating-into-an-existing-dbt-project-issue-248) | In review | Read file paths from `IssueLocation.paths`; drop the workarounds for record paths and selection runs |
 
 Background for items 4–23, 27–28 and 30–32: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
@@ -1419,4 +1420,46 @@ has no `dispatch` for it. So a dbt project's own versions of datavault4dbt's mac
   datavault4dbt": a list of package names. Pass it to the runtime config, mark it dbt-only, offer it in the dbt
   import's settings step, and keep it in the dbt project files preview.
 - Copy for `dbt.macros_overridden`.
+
+---
+
+## 33. Generating into an existing dbt project: issue #248
+
+**Status:** In review. Follow-ups Studio found while building its delivery into an existing dbt project (Studio
+ADR 0047), Engine issue #248.
+
+### Record entries outside the output folder
+
+`remove_stale_files` deleted every recorded file this run didn't write when its checksum matched, without
+checking that the path stays inside the output folder. The record (`.turbovault/generated.json`) is a committed
+file of the dbt project, so anyone committing to it could make a generation delete a file elsewhere. An entry
+that is absolute or leads outside the folder (`..`, a symbolic link) is now ignored and reported: new warning
+`write.record_entry_ignored`. It is never read or deleted, and leaves the record.
+
+### Runs of part of the model
+
+With an `entity_selection`, every recorded file the run didn't select was reported as stale. Worse, an
+unselected file changed since TurboVault wrote it left the record. Such a run now reports no stale files and keeps
+the record entries of the files it didn't write as they are.
+
+### File paths on write issues
+
+New field `IssueLocation.paths` (generation issues): the files of the output folder an issue is about, relative to
+it, POSIX. Set on `write.stale_file`, `write.stale_file_changed`, `write.stale_file_removed`,
+`write.files_replaced` (all the files), `write.sources_kept` (the replaced file, then the file keeping the
+tables), `write.model_defined_twice` / `write.source_defined_twice` (TurboVault's file, then the project's),
+`write.path_collision`, `write.path_outside_output`, `write.io_error` and `write.record_entry_ignored` (the
+record).
+
+### Faster on large dbt projects
+
+The check for models and sources defined twice walks the model paths once and parses a project's YAML file only
+when a `name:` in it is one TurboVault wrote, with libyaml's loader. On a project of 3,000 models and 1,500
+YAML files it took 0.3 s instead of 2.8 s. `DbtTarget.resources()` lists file names only (and reads snapshot
+files), so it stays as it is.
+
+**Studio:**
+- Read the files from `issue.location.paths` instead of the messages or the record.
+- Drop the workarounds: ignoring record paths outside the folder, and reporting no stale files on selection runs.
+  The Engine does both now.
 

@@ -495,7 +495,10 @@ before TurboVault kept a record is handled like this:
   runs keep the files without asking. It also reports the
 files TurboVault generated before and no longer generates (e.g. after renaming
 an entity). They are deleted only with `--remove-stale-files`, and only while
-unchanged since TurboVault wrote them. Skip the source definitions with
+unchanged since TurboVault wrote them. A run of part of the model (`--only`,
+`--include-*`, `--exclude-*`) reports none and keeps them recorded. An entry
+of the record outside the folder is ignored and reported
+(`write.record_entry_ignored`), never deleted. Skip the source definitions with
 `output.export_sources: false` in config.yml.
 
 #### Generate with ZIP Archive

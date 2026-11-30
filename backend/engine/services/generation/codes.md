@@ -84,13 +84,16 @@ deep-link errors; the CLI groups them in summary tables.
 
 ## Write stage
 
+Each write issue about files names them in `location.paths`, relative to the output folder: for a model or source defined twice, TurboVault's file, then the project's.
+
 | Code | Cause | Suggestion |
 |------|-------|------------|
 | `write.io_error` | A file could not be written (permission, disk full). | Resolve the filesystem issue and re-run. |
 | `write.path_collision` | Two generated files would have one path (compared case-insensitively: dbt, Windows and macOS ignore case), e.g. a model whose stored name and folder give a generated sources file's path. Checked before writing; nothing is written. Two models of one name are `validate.model.duplicate_name`. | Rename or move one of the models (its model output's name or folder), or generate with `--standard-folders`. |
 | `write.path_outside_output` | A file would land outside the output folder. Stored model names and folders are validated on input, so this is a safeguard. Only that file is skipped. | Fix the entity's name or its model output's name or folder. |
 | `write.zip_failed` | The optional ZIP archive could not be created. | Re-run without `--zip`; the dbt tree on disk is still valid. |
-| `write.stale_file` | A file TurboVault generated into the folder before (its record, `.turbovault/generated.json`) and no longer generates, e.g. after renaming an entity. Kept. | Delete it, or generate with `--remove-stale-files`. |
+| `write.stale_file` | A file TurboVault generated into the folder before (its record, `.turbovault/generated.json`) and no longer generates, e.g. after renaming an entity. Kept. A run of part of the model (an entity selection) reports none and keeps the record of the files it didn't select. | Delete it, or generate with `--remove-stale-files`. |
+| `write.record_entry_ignored` | The record lists a file that is absolute or leads outside the output folder (`..`, a symbolic link). The record is a file of the dbt project, which anyone committing to it controls: the entry is never read or deleted, and leaves the record. | Check who changed `.turbovault/generated.json`. |
 | `write.stale_file_removed` (info) | Such a file, unchanged since TurboVault wrote it, deleted (`remove_stale_files`). | — |
 | `write.stale_file_changed` | Such a file was changed since TurboVault wrote it: kept, and from now on the project's own (not reported again). | Delete it if it isn't needed. |
 | `write.sources_kept` (info) | TurboVault replaced a sources file the dbt project wrote, which declared source tables TurboVault doesn't generate (tables only the project's own models read, e.g. a pre-stage's). They are kept in `<file>__kept.yml` next to it, the project's own file: dbt reads a source's tables from several files. | — |
