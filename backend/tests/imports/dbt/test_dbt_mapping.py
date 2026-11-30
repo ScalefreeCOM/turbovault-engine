@@ -1808,3 +1808,109 @@ def test_without_default_tags_a_model_keeps_all_its_own_tags(tmp_path):
     assert domain.hubs["customer_h"].outputs["hub"].tags == ["hub", "pii"]
     # Nothing to store for a model without tags
     assert "hub" not in domain.hubs["order_h"].outputs
+
+
+# ---------------------------------------------------------------------------
+# The Business Vault and excluded folders
+# ---------------------------------------------------------------------------
+
+BUSINESS_HUB = model(
+    "customer_bh",
+    dv(
+        "hub",
+        """
+        hashkey: hk_customer_bh
+        business_keys: [customer_no]
+        source_models: stg__crm__customer
+        """,
+    ),
+    folder="models/40_business_vault/hubs",
+)
+BUSINESS_SAT = model(
+    "customer_bs_v0",
+    dv(
+        "sat_v0",
+        """
+        source_model: stg__crm__customer
+        parent_hashkey: hk_customer_h
+        src_hashdiff: hd_customer_bs
+        src_payload: [EMAIL]
+        """,
+    ),
+    folder="models/business_vault/customer",
+)
+BUSINESS_RULE = model("customer_rules", "select 1 as x", folder="models/bdv")
+
+
+def _map(path: Path, **options):
+    from engine.services.imports.dbt.parser import parse_dbt
+    from engine.services.imports.types import DbtSource
+
+    return parse_dbt(DbtSource(path=path, **options))
+
+
+def _left_out(issues) -> dict[str, str]:
+    return {
+        issue.location.file: issue.message
+        for issue in issues
+        if issue.code == "dbt.models_left_out"
+    }
+
+
+def test_the_business_vault_is_left_out(tmp_path):
+    """Business Hubs, Links and Satellites use the Raw Vault's macros; PITs,
+    reference tables and snapshot controls are TurboVault's own."""
+    path = shop(
+        tmp_path,
+        BUSINESS_HUB,
+        BUSINESS_SAT,
+        BUSINESS_RULE,
+        CONTROL_V0,
+        CONTROL_V1,
+        CUSTOMER_PIT,  # in models/business_vault
+    )
+
+    domain, issues = _map(path)
+
+    assert "customer_bh" not in domain.hubs
+    assert set(domain.satellites) == {"customer_s"}
+    assert "customer_pit" in domain.pits
+    left_out = _left_out(issues)
+    assert set(left_out) == {
+        "models/40_business_vault",
+        "models/bdv",
+        "models/business_vault",
+    }
+    assert left_out["models/40_business_vault"].startswith(
+        "1 model of the Business Vault folder 'models/40_business_vault' left out "
+        "(1 hub)"
+    )
+    assert "(1 sat_v0)" in left_out["models/business_vault"]
+    assert "(1 other)" in left_out["models/bdv"]
+    # One note per folder, not per model
+    noted = {
+        issue.location.node_id
+        for issue in issues
+        if issue.location and issue.location.node_id
+    }
+    assert not noted & {BUSINESS_HUB[0], BUSINESS_SAT[0], BUSINESS_RULE[0]}
+
+
+def test_the_business_vault_can_be_imported(tmp_path):
+    domain, issues = _map(shop(tmp_path, BUSINESS_HUB), import_business_vault=True)
+
+    assert "customer_bh" in domain.hubs
+    assert not _left_out(issues)
+
+
+def test_excluded_folders_are_not_read(tmp_path):
+    broken = model("sandbox_h", "{{ datavault4dbt.hub(", folder="models/Sandbox/wip")
+
+    domain, issues = _map(shop(tmp_path, broken), exclude_folders=["models/sandbox/"])
+
+    assert "sandbox_h" not in domain.hubs
+    assert _left_out(issues) == {
+        "models/sandbox": "1 model of the excluded folder 'models/sandbox' left "
+        "out: it stays in the dbt project"
+    }
+    assert not [i for i in issues if i.code == "dbt.model_render_failed"]

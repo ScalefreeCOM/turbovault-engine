@@ -97,6 +97,22 @@ class DbtSource(_SourceBase):
         default=True, description="Import the descriptions of models and columns"
     )
     import_tags: bool = Field(default=True, description="Import the models' tags")
+    import_business_vault: bool = Field(
+        default=False,
+        description=(
+            "Import the Hubs, Links and Satellites of Business Vault folders "
+            "(business_vault, bv, bdv, 40_business_vault, ...) too. Off: they "
+            "stay in the dbt project; PITs, reference tables and snapshot "
+            "controls are imported either way"
+        ),
+    )
+    exclude_folders: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Folders of the dbt project whose models aren't imported, relative "
+            "to the project (e.g. models/marts)"
+        ),
+    )
 
 
 SourceInput = Annotated[

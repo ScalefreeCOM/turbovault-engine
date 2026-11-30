@@ -88,6 +88,7 @@ class Code:
     DBT_HASH_INPUTS_DIFFER = "dbt.hash_inputs_differ"
     DBT_COLUMN_UNKNOWN = "dbt.column_unknown"
     DBT_RESOURCE_NOT_IMPORTED = "dbt.resource_not_imported"
+    DBT_MODELS_LEFT_OUT = "dbt.models_left_out"
 
     # Schema validation
     SCHEMA_MISSING_SHEET = "schema.missing_sheet"

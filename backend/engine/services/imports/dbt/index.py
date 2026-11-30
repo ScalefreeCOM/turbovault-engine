@@ -7,6 +7,13 @@ the import knows (``datavault4dbt.SIGNATURES``) becomes a ``DbtModel`` with
 that call interpreted (``datavault4dbt.interpret``); the mapping works from
 these. Models without a call are kept too: a stage may read them (pre-stages),
 and the report lists the ones nothing maps.
+
+Models the import leaves out (``left_out``) get no call: those in a folder the
+caller excludes, and the Business Vault's. A Business Vault builds business
+Hubs, Links and Satellites with the same macros as the Raw Vault, so models
+in a folder named like one (``business_vault``, ``bv``, ``bdv``,
+``40_business_vault``, ...) are left out, except the kinds TurboVault keeps
+there itself: PITs, reference tables and snapshot controls.
 """
 
 from __future__ import annotations
@@ -38,6 +45,41 @@ UNSUPPORTED_MACROS = frozenset({"xts"})
 _REFERABLE = frozenset({"model", "seed", "snapshot"})
 
 _MACRO_DEFINITION = re.compile(r"\s*\{%-?\s*macro\b")
+
+# Folder names of a Business Vault, after a leading number ("40_") is removed.
+_BUSINESS_VAULT_FOLDERS = frozenset(
+    {
+        "business_vault",
+        "businessvault",
+        "business_data_vault",
+        "businessdatavault",
+        "bv",
+        "bdv",
+    }
+)
+
+# What a Business Vault holds that TurboVault models itself: imported from it.
+BUSINESS_VAULT_KEPT = frozenset(
+    {"pit", "ref_table", "control_snap_v0", "control_snap_v1"}
+)
+
+
+def business_vault_folder(path: str) -> str | None:
+    """The Business Vault folder a model's file sits in, if any:
+    ``models/40_business_vault/hubs/x.sql`` -> ``models/40_business_vault``."""
+    parts = PurePosixPath(path).parent.parts
+    for position, part in enumerate(parts):
+        name = re.sub(r"^\d+[_\- ]*", "", part.strip().lower())
+        name = name.replace("-", "_").replace(" ", "_")
+        if name in _BUSINESS_VAULT_FOLDERS or name.endswith("_business_vault"):
+            return PurePosixPath(*parts[: position + 1]).as_posix()
+    return None
+
+
+def _normalized_folder(folder: str) -> str:
+    return (
+        PurePosixPath(folder.strip().replace("\\", "/").strip("/")).as_posix().lower()
+    )
 
 
 def _calls_package(sql: str) -> bool:
@@ -99,10 +141,24 @@ class DbtModel:
 class ProjectIndex:
     """The root project's models, sources and the nodes stages can read."""
 
-    def __init__(self, artifacts: DbtArtifacts) -> None:
+    def __init__(
+        self,
+        artifacts: DbtArtifacts,
+        *,
+        exclude_folders: tuple[str, ...] | list[str] = (),
+        import_business_vault: bool = False,
+    ) -> None:
         self.artifacts = artifacts
         self.issues: list[Issue] = []
         self.models: dict[str, DbtModel] = {}
+        self._exclude_folders = [
+            folder for folder in map(_normalized_folder, exclude_folders) if folder
+        ]
+        self._import_business_vault = import_business_vault
+        # Models left out, by unique id: the folder that leaves them out, and
+        # the Data Vault macro of those read before
+        self.left_out: dict[str, str] = {}
+        self.left_out_macros: dict[str, str | None] = {}
         self.by_name: dict[str, DbtModel] = {}
         # Nodes a ref() can name, by name: the root project's first.
         self._referable: dict[str, list[dict[str, Any]]] = {}
@@ -133,23 +189,63 @@ class ProjectIndex:
             model = DbtModel(unique_id=unique_id, node=node)
             self.models[unique_id] = model
             self.by_name.setdefault(model.name, model)
-            if node.get("language", "sql") != "sql":
-                continue
-            raw_code = str(node.get("raw_code") or "")
-            called = {
-                name: sql
-                for name, sql in wrappers.items()
-                if re.search(rf"\b{re.escape(name)}\s*\(", raw_code)
-            }
-            if not called and not _calls_package(raw_code):
-                continue  # no Data Vault call written in it: not rendered
-            model.capture = capture_model(
-                raw_code,
-                project_vars=project_vars,
-                adapter_type=artifacts.adapter_type,
-                project_macros=called,
-            )
-            self._interpret(model)
+            excluded = self._excluded_folder(model.path)
+            if excluded is not None:
+                self.left_out[unique_id] = excluded
+                continue  # not read at all
+            if node.get("language", "sql") == "sql":
+                raw_code = str(node.get("raw_code") or "")
+                called = {
+                    name: sql
+                    for name, sql in wrappers.items()
+                    if re.search(rf"\b{re.escape(name)}\s*\(", raw_code)
+                }
+                # Rendered only with a Data Vault call written in it
+                if called or _calls_package(raw_code):
+                    model.capture = capture_model(
+                        raw_code,
+                        project_vars=project_vars,
+                        adapter_type=artifacts.adapter_type,
+                        project_macros=called,
+                    )
+                    self._interpret(model)
+            self._leave_out_business_vault(model)
+
+    @property
+    def excluded_folders(self) -> list[str]:
+        """The folders the caller excludes, normalized."""
+        return list(self._exclude_folders)
+
+    def _excluded_folder(self, path: str) -> str | None:
+        """The folder the caller excludes that holds ``path``."""
+        normalized = _normalized_folder(path)
+        for folder in self._exclude_folders:
+            if normalized.startswith(folder + "/"):
+                return folder
+        return None
+
+    def _leave_out_business_vault(self, model: DbtModel) -> None:
+        """Leave out a Business Vault model TurboVault doesn't model itself,
+        with what reading it reported. One that can't be read keeps its
+        error: it may be a PIT."""
+        if self._import_business_vault:
+            return
+        folder = business_vault_folder(model.path)
+        if folder is None:
+            return
+        if model.call is not None and model.call.macro in BUSINESS_VAULT_KEPT:
+            return
+        capture = model.capture
+        if capture is not None and capture.error and not capture.package_calls:
+            return
+        self.left_out[model.unique_id] = folder
+        self.left_out_macros[model.unique_id] = model.macro
+        model.call = None
+        self.issues = [
+            issue
+            for issue in self.issues
+            if issue.location is None or issue.location.node_id != model.unique_id
+        ]
 
     def _interpret(self, model: DbtModel) -> None:
         capture = model.capture

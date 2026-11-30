@@ -310,3 +310,20 @@ def test_the_wizard_shows_a_dbt_projects_files_once(project, tmp_path, monkeypat
         )
 
     assert shown == [root]
+
+
+def test_the_cli_passes_the_business_vault_and_excluded_folders(django_setup, tmp_path):
+    from engine.cli.commands.import_cmd import _build_source
+
+    source = _build_source(
+        tmp_path / "manifest.json",
+        "dbt",
+        import_business_vault=True,
+        exclude_folders=["models/marts", "models/sandbox"],
+    )
+
+    assert source.import_business_vault is True
+    assert source.exclude_folders == ["models/marts", "models/sandbox"]
+    assert (
+        _build_source(tmp_path / "manifest.json", "dbt").import_business_vault is False
+    )

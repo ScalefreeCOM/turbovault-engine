@@ -102,6 +102,27 @@ def import_metadata_cmd(
         bool,
         typer.Option("--no-tags", help="dbt: don't import the models' tags"),
     ] = False,
+    import_business_vault: Annotated[
+        bool,
+        typer.Option(
+            "--import-business-vault",
+            help=(
+                "dbt: also import the Hubs, Links and Satellites of Business "
+                "Vault folders (business_vault, bv, bdv, ...), which are left "
+                "out by default"
+            ),
+        ),
+    ] = False,
+    exclude_folders: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude-folder",
+            help=(
+                "dbt: a folder of the dbt project whose models aren't imported, "
+                "e.g. models/marts (repeatable)"
+            ),
+        ),
+    ] = None,
     apply_settings: Annotated[
         bool | None,
         typer.Option(
@@ -210,6 +231,8 @@ def import_metadata_cmd(
         dbt_parse=dbt_parse,
         import_descriptions=not no_descriptions,
         import_tags=not no_tags,
+        import_business_vault=import_business_vault,
+        exclude_folders=exclude_folders or [],
         apply_settings=apply_settings,
         dbt_files_shown=dbt_files_shown,
     )
@@ -229,6 +252,8 @@ def _run_import(
     dbt_parse: bool = False,
     import_descriptions: bool = True,
     import_tags: bool = True,
+    import_business_vault: bool = False,
+    exclude_folders: list[str] | None = None,
     apply_settings: bool | None = None,
     dbt_files_shown: bool = False,
 ) -> None:
@@ -254,6 +279,8 @@ def _run_import(
         dbt_project=dbt_project_file,
         import_descriptions=import_descriptions,
         import_tags=import_tags,
+        import_business_vault=import_business_vault,
+        exclude_folders=exclude_folders or [],
     )
     if src is None:
         print_error(
@@ -577,6 +604,8 @@ def _build_source(
     dbt_project: Path | None = None,
     import_descriptions: bool = True,
     import_tags: bool = True,
+    import_business_vault: bool = False,
+    exclude_folders: list[str] | None = None,
 ) -> Any | None:
     """Build the right SourceInput subtype from the path (and --format).
 
@@ -599,6 +628,8 @@ def _build_source(
             dbt_project=dbt_project,
             import_descriptions=import_descriptions,
             import_tags=import_tags,
+            import_business_vault=import_business_vault,
+            exclude_folders=exclude_folders or [],
         )
     sources = {
         "excel": ExcelSource,

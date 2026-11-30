@@ -20,6 +20,7 @@ reported on its model and left out; its entity is recorded as skipped, so
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
@@ -78,7 +79,7 @@ from engine.services.imports.domain import (
     link_hub_problem,
 )
 from engine.services.imports.errors import Code, make_issue
-from engine.services.imports.types import DbtSource, EntityRef, Issue
+from engine.services.imports.types import DbtSource, EntityRef, Issue, IssueLocation
 from engine.services.runtime_config import EngineRuntimeConfig
 from engine.services.source_values import DEFAULT_LOAD_DATE, fill_placeholders
 
@@ -283,7 +284,11 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self.artifacts = artifacts
         self.source = source
         self.config = runtime_config
-        self.index = ProjectIndex(artifacts)
+        self.index = ProjectIndex(
+            artifacts,
+            exclude_folders=source.exclude_folders,
+            import_business_vault=source.import_business_vault,
+        )
         self.domain = DomainModel()
         self.issues: list[Issue] = []
         self._systems_by_location: dict[tuple[str, str | None], DSourceSystem] = {}
@@ -361,6 +366,49 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self.domain.project_settings = self._project_settings()
         self._report_unmapped()
         return self.domain, self.issues
+
+    def _report_left_out(self) -> None:
+        """One note per folder whose models the import leaves out."""
+        by_folder: dict[str, list[str]] = {}
+        for unique_id, folder in self.index.left_out.items():
+            if unique_id not in self._mapped:  # not read as a pre-stage
+                by_folder.setdefault(folder, []).append(unique_id)
+        excluded = {f.lower() for f in self.index.excluded_folders}
+        for folder, ids in sorted(by_folder.items()):
+            count = f"{len(ids)} model{'s' if len(ids) != 1 else ''}"
+            if folder.lower() in excluded:
+                message = (
+                    f"{count} of the excluded folder '{folder}' left out: "
+                    f"{'it stays' if len(ids) == 1 else 'they stay'} in the dbt "
+                    "project"
+                )
+                suggestion = None
+            else:
+                kinds = Counter(
+                    self.index.left_out_macros.get(unique_id) or "other"
+                    for unique_id in ids
+                )
+                listed = ", ".join(f"{n} {macro}" for macro, n in sorted(kinds.items()))
+                message = (
+                    f"{count} of the Business Vault folder '{folder}' left out "
+                    f"({listed}): business Hubs, Links and Satellites stay in the "
+                    "dbt project. PITs, reference tables and snapshot controls "
+                    "there are imported"
+                )
+                suggestion = (
+                    "To import them as Raw Vault entities, import the Business "
+                    "Vault too (CLI: --import-business-vault)"
+                )
+            self.issues.append(
+                make_issue(
+                    severity="info",
+                    code=Code.DBT_MODELS_LEFT_OUT,
+                    stage="parse",
+                    message=message,
+                    location=IssueLocation(file=folder),
+                    suggestion=suggestion,
+                )
+            )
 
     # -- issues ---------------------------------------------------------------
 
@@ -2393,9 +2441,12 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
     # -- report -----------------------------------------------------------------
 
     def _report_unmapped(self) -> None:
+        self._report_left_out()
         for model in self.index.models.values():
             if model.unique_id in self._mapped or model.call is not None:
                 continue
+            if model.unique_id in self.index.left_out:
+                continue  # reported per folder
             if model.capture is not None and (
                 model.capture.error or model.capture.package_calls
             ):
