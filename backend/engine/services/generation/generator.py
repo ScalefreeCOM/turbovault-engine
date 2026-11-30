@@ -1019,22 +1019,31 @@ class DbtProjectGenerator:
         dbt project and its developers. The generated stage reads it with
         ``ref()``, which only resolves inside the dbt project that has it.
         """
-        stage_of = {
-            stage.prestage_model: stage.stage_name
-            for stage in project_export.stages
-            if stage.prestage_model
-        }
+        stages_of: dict[str, list[str]] = {}
+        for stage in project_export.stages:
+            if stage.prestage_model:
+                stages_of.setdefault(stage.prestage_model, []).append(stage.stage_name)
         existing = self.config.existing_resources
-        for prestage in project_export.prestages:
-            if existing is not None and prestage.model_name in existing:
+        # One warning per model: several stages may read one pre-stage model
+        models = dict.fromkeys(
+            prestage.model_name for prestage in project_export.prestages
+        )
+        for model_name in models:
+            if existing is not None and model_name in existing:
                 continue  # generated into the dbt project that has it
-            stage = stage_of.get(prestage.model_name)
-            reader = f"stage '{stage}' reads" if stage else "its stage reads"
+            stages = stages_of.get(model_name, [])
+            if len(stages) > 1:
+                named = ", ".join(f"'{stage}'" for stage in stages[:-1])
+                reader = f"stages {named} and '{stages[-1]}' read"
+            elif stages:
+                reader = f"stage '{stages[0]}' reads"
+            else:
+                reader = "its stage reads"
             self.report.add_warning(
                 entity_type="prestage",
-                entity_name=prestage.model_name,
+                entity_name=model_name,
                 message=(
-                    f"Pre-stage '{prestage.model_name}' isn't generated: it is a "
+                    f"Pre-stage '{model_name}' isn't generated: it is a "
                     f"model of your dbt project, and {reader} it with ref(). "
                     + (
                         "The dbt project in the output folder has no model, seed "

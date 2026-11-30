@@ -391,15 +391,16 @@ class ModelOutput(models.Model):
 
         if self.model_name and not errors.get("model_name"):
             project = self.project if self.project_id else self._entity_project()
-            duplicate = (
-                ModelOutput.objects.filter(
-                    project=project,
-                    framework=self.framework,
-                    model_name=self.model_name,
-                )
-                .exclude(pk=self.pk)
-                .exists()
-            )
+            others = ModelOutput.objects.filter(
+                project=project,
+                framework=self.framework,
+                model_name=self.model_name,
+            ).exclude(pk=self.pk)
+            if self.kind == self.Kind.PRESTAGE:
+                # Several stages may read one model of the dbt project: each
+                # has a pre-stage naming it
+                others = others.exclude(kind=self.Kind.PRESTAGE)
+            duplicate = others.exists()
             if duplicate:
                 errors.setdefault("model_name", []).append(
                     f"Another model of the project is named '{self.model_name}'."

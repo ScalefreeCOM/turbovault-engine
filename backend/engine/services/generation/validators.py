@@ -271,7 +271,9 @@ def _validate_models(
     """Each model name names one model, and every file stays in the project.
 
     dbt refuses two models of one name. A name or folder that leaves the
-    project (slashes, '..', absolute paths) would write outside it.
+    project (slashes, '..', absolute paths) would write outside it. Pre-stages
+    may share a name: several stages reading one model of the dbt project
+    each have a pre-stage naming it (TurboVault has one stage per table).
     """
     from engine.models.model_output import folder_error
 
@@ -307,6 +309,10 @@ def _validate_models(
         key = model_name.lower()
         if key in seen:
             other_type, other_name = seen[key]
+            if (entity_type, other_type) == ("prestage", "prestage") and (
+                model_name == other_name
+            ):
+                continue  # one model of the dbt project, read by several stages
             result.add_error(
                 entity_type=entity_type,
                 entity_name=entity_name,

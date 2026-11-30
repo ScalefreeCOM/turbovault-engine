@@ -497,3 +497,121 @@ def test_sqlmesh_output_leaves_the_prestages_out(prestage_project, tmp_path):
     stages = {a.entity_name for a in report.artifacts if a.entity_type == "stage"}
     assert stages == {"stg__crm__customer", "stg__crm__customer_raw"}
     assert report.plan.by_entity_type["stage"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Several stages reading one pre-stage model
+# ---------------------------------------------------------------------------
+
+
+def _prestage_reading(model_name: str, table_name: str, *, validate: bool = True):
+    """A pre-stage table ``table_name`` whose pre-stage is ``model_name``: a
+    second stage on a model another table's stage reads."""
+    from engine.models import ModelOutput, SourceColumn, SourceTable
+
+    first = _table("CUSTOMER_ADDRESS")
+    table = SourceTable.objects.create(
+        project=first.project,
+        source_system=first.source_system,
+        physical_table_name=table_name,
+        table_type=SourceTable.TableType.PRESTAGE,
+        load_date_value="LOAD_TS",
+    )
+    SourceColumn.objects.create(
+        source_table=table,
+        source_column_physical_name="CUSTOMER_ID",
+        source_column_datatype="VARCHAR",
+    )
+    row = ModelOutput(
+        project=first.project,
+        source_table=table,
+        kind=ModelOutput.Kind.PRESTAGE,
+        model_name=model_name,
+    )
+    if validate:
+        row.full_clean()
+    row.save()
+    return table
+
+
+def test_several_stages_may_read_one_prestage_model(prestage_project, tmp_path):
+    _prestage_reading("pstg__crm__customer_address", "BILLING_ADDRESS")
+
+    report = _generate(prestage_project, tmp_path)
+
+    assert report.status == "success", report.issues
+    staging = tmp_path / "dbt" / "models" / "20_staging" / "crm"
+    for stage in ("stg__crm__customer_address", "stg__crm__billing_address"):
+        source_model = _yaml_metadata(staging / f"{stage}.sql")["source_model"]
+        assert source_model == "pstg__crm__customer_address"
+    # One warning for the model, naming both stages
+    shared = [
+        issue
+        for issue in _issues(report, MAINTAINED_IN_DBT)
+        if issue.entity.name == "pstg__crm__customer_address"
+    ]
+    (warning,) = shared
+    assert "stages 'stg__crm__" in warning.message
+    for stage in ("stg__crm__customer_address", "stg__crm__billing_address"):
+        assert f"'{stage}'" in warning.message
+
+
+def test_stored_prestage_names_may_be_shared(prestage_project, tmp_path):
+    """A model the pattern doesn't name: every table stores its name."""
+    from engine.models import ModelOutput
+
+    ModelOutput.objects.create(
+        project=prestage_project,
+        source_table=_table("CUSTOMER_ADDRESS"),
+        kind=ModelOutput.Kind.PRESTAGE,
+        model_name="prep_addresses",
+    )
+
+    _prestage_reading("prep_addresses", "BILLING_ADDRESS")  # validated
+
+    report = _generate(prestage_project, tmp_path)
+    assert report.status == "success", report.issues
+
+
+def test_a_prestage_named_like_a_generated_model_is_refused(prestage_project, tmp_path):
+    from django.core.exceptions import ValidationError
+    from engine.models import ModelOutput
+
+    _prestage_reading("prep_addresses", "BILLING_ADDRESS")
+    stage = ModelOutput(
+        project=prestage_project,
+        source_table=_table("CUSTOMER"),
+        kind=ModelOutput.Kind.STAGE,
+        model_name="prep_addresses",
+    )
+    with pytest.raises(ValidationError) as refused:
+        stage.full_clean()
+    assert "model_name" in refused.value.message_dict
+
+    # Named like a generated stage, generation refuses it
+    _prestage_reading("stg__crm__customer", "SHIPPING_ADDRESS", validate=False)
+    report = _dry_run(prestage_project, tmp_path)
+    duplicates = _issues(report, "validate.model.duplicate_name")
+    assert [issue.entity.name for issue in duplicates] == ["stg__crm__customer"]
+
+
+def test_sqlmesh_reports_a_shared_prestage_model_once(prestage_project, tmp_path):
+    from engine.services.generation.types import GenerationOptions
+
+    _prestage_reading("pstg__crm__customer_address", "BILLING_ADDRESS")
+
+    report = _generate(
+        prestage_project,
+        tmp_path,
+        output_type="sqlmesh",
+        options=GenerationOptions(dry_run=True),
+    )
+
+    unsupported = [
+        issue.entity.name
+        for issue in _issues(report, "render.sqlmesh.unsupported.prestage")
+    ]
+    assert sorted(unsupported) == [
+        "pstg__crm__customer_address",
+        "pstg__crm__order_items",
+    ]
