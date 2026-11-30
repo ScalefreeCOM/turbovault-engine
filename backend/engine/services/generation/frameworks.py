@@ -95,6 +95,7 @@ DBT_ONLY_SETTINGS: frozenset[str] = frozenset(
         "dbt_project_models",
         "dbt_project_settings",
         "dbt_packages",
+        "datavault4dbt_dispatch",
         "global_vars",
         "export_sources",
         "generate_tests",

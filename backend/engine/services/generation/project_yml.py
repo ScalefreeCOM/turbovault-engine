@@ -299,6 +299,27 @@ def models_block(
     )
 
 
+def with_datavault4dbt_dispatch(
+    settings: Mapping[str, Any] | None, before: list[str]
+) -> dict[str, Any]:
+    """``settings`` with datavault4dbt's macros dispatched to the packages
+    ``before`` first, then to datavault4dbt. It replaces a dispatch for
+    datavault4dbt the settings have (an imported one)."""
+    result = dict(settings or {})
+    entries = [
+        dict(entry)
+        for entry in (result.get("dispatch") or [])
+        if isinstance(entry, Mapping)
+        and entry.get("macro_namespace") != "datavault4dbt"
+    ]
+    order = [str(package) for package in before if str(package) != "datavault4dbt"]
+    entries.append(
+        {"macro_namespace": "datavault4dbt", "search_order": [*order, "datavault4dbt"]}
+    )
+    result["dispatch"] = entries
+    return result
+
+
 def extra_block(settings: Mapping[str, Any] | None) -> str:
     """The imported top-level settings the template doesn't write, or ""."""
     extra = {

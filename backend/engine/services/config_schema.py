@@ -690,6 +690,15 @@ class DbtProjectConfig(BaseModel):
             "generated packages.yml; datavault4dbt is added when missing"
         ),
     )
+    datavault4dbt_dispatch: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The packages dbt searches for datavault4dbt's macros before "
+            "datavault4dbt itself (dbt_project.yml's dispatch:), e.g. the "
+            "project and a package with its own versions of them. Empty: no "
+            "dispatch is written, and dbt searches the project first"
+        ),
+    )
 
     @field_validator("path", mode="before")
     @classmethod

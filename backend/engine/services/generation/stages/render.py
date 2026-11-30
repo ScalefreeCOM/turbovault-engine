@@ -27,6 +27,7 @@ from pathlib import Path
 from engine.services.export.exporters.dbml_exporter import DBMLExporter
 from engine.services.export.exporters.json_exporter import JSONExporter
 from engine.services.export.models import ProjectExport
+from engine.services.generation import project_yml
 from engine.services.generation.dbt_target import DbtTarget
 from engine.services.generation.errors import Code, make_issue
 from engine.services.generation.folder_config import FolderConfig, GenerationConfig
@@ -201,7 +202,14 @@ def _build_dbt_config(
             if keeps
             else dict(runtime_config.dbt_project_models or {})
         ),
-        dbt_project_settings=dict(runtime_config.dbt_project_settings or {}),
+        dbt_project_settings=(
+            project_yml.with_datavault4dbt_dispatch(
+                runtime_config.dbt_project_settings,
+                list(runtime_config.datavault4dbt_dispatch),
+            )
+            if runtime_config.datavault4dbt_dispatch
+            else dict(runtime_config.dbt_project_settings or {})
+        ),
         dbt_packages=[dict(package) for package in runtime_config.dbt_packages or []],
         write_project_files=not keeps,
         existing_variables=target.variables() if keeps else {},
