@@ -631,7 +631,11 @@ class OutputConfiguration(BaseModel):
     )
 
     generate_tests: bool = Field(
-        True, description="Whether to generate dbt tests (for future use)"
+        True,
+        description=(
+            "Whether the generated models' YAML has dbt tests (data_tests); "
+            "a satellite's v1 view never has its own"
+        ),
     )
 
     generate_dbml: bool = Field(

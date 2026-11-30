@@ -9,14 +9,18 @@ models:
     columns:
       - name: [[ tracked_hashkey ]]
         description: "Tracked entity hash key"
+[% if generate_tests %]
         data_tests:
           - not_null
+[% endif %]
 [% if dimension_key_column %]
       - name: [[ dimension_key_column ]]
         description: "Dimension key"
+[% if generate_tests %]
         data_tests:
           - unique
           - not_null
+[% endif %]
 [% endif %]
       - name: sdts
         description: "Snapshot date timestamp"

@@ -10,8 +10,10 @@ models:
 [% for bk in parent_business_keys %]
       - name: [[ bk | yaml_scalar ]]
         description: "Parent reference key"
+[% if generate_tests %]
         data_tests:
           - not_null
+[% endif %]
 [% endfor %]
       - name: [[ hashdiff_name ]]
         description: "Hash diff for change detection"

@@ -29,7 +29,10 @@ sources:
 [% if column.column_name | needs_identifier_quoting %]
             quote: true
 [% endif %]
+[# Without a known type (e.g. imported without a catalog) dbt gets none #]
+[% if column.datatype %]
             data_type: [[ column.datatype | yaml_scalar ]]
+[% endif %]
 [% if column.description %]
             description: [[ column.description | yaml_quote ]]
 [% endif %]

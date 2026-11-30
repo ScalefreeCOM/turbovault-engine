@@ -233,6 +233,7 @@ class DbtProjectGenerator:
         self.template_resolver = template_resolver or TemplateResolver()
         self.folder_config = self.config.folder_config
         self._has_prestages = False
+        self._generate_tests = True
         # The source system of each Hub and Link, by (type, name): what
         # [[ source_system ]] stands for in their folders and their
         # satellites', PITs' and reference tables'
@@ -322,6 +323,8 @@ class DbtProjectGenerator:
             return self.report
 
         self._has_prestages = bool(project_export.prestages)
+        # The project's "generate tests" setting, for the models' YAML
+        self._generate_tests = project_export.generate_tests
         self._entity_systems = _entity_source_systems(project_export)
         try:
             # 1. Create folder structure
@@ -633,7 +636,11 @@ class DbtProjectGenerator:
         """
         if error := _file_name_error(model_name):
             raise ValueError(error)
-        context = {**context, **model_config.context()}
+        context = {
+            **context,
+            **model_config.context(),
+            "generate_tests": self._generate_tests,
+        }
         sql_content = yaml_content = None
         if sql_template is not None:
             sql_content = sql_template.render(**{**context, **(sql_context or {})})

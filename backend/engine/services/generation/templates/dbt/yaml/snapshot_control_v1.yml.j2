@@ -10,9 +10,11 @@ models:
     columns:
       - name: [[ sdts_alias or 'sdts' ]]
         description: "Snapshot date timestamp"
+[% if generate_tests %]
         data_tests:
           - unique
           - not_null
+[% endif %]
 [% for column in log_logic_columns %]
       - name: [[ column.name ]]
         description: "Snapshot logic: [[ column.intervals | map(attribute='name') | join(', ') ]]"

@@ -10,6 +10,8 @@ models:
     columns:
       - name: sdts
         description: "Snapshot date timestamp"
+[% if generate_tests %]
         data_tests:
           - unique
           - not_null
+[% endif %]

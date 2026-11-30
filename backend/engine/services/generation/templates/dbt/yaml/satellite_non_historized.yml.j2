@@ -9,8 +9,10 @@ models:
     columns:
       - name: [[ parent_hashkey ]]
         description: "Parent entity hash key"
+[% if generate_tests %]
         data_tests:
           - not_null
+[% endif %]
 [% for column in columns %]
       - name: [[ (column.target_column_name if column.target_column_name else column.source_column) | yaml_scalar ]]
         description: [[ (column.description or column.source_description or "Payload column") | yaml_quote ]]
