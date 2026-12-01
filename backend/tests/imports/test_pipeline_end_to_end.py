@@ -874,3 +874,44 @@ def test_import_run_persisted_with_report(project, minimal_workbook):
     assert run.is_dry_run is False
     assert "plan" in run.report
     assert "issues" in run.report
+
+
+def test_one_system_name_in_two_schemas_is_two_systems(project, workbook_factory):
+    """A Source System is identified by its name: the second schema's tables
+    get a system of their own, named after it, with a warning."""
+    from engine.models import SourceSystem
+    from engine.services.imports import ExcelSource, ImportOptions, import_metadata
+
+    path = workbook_factory(
+        {
+            "source_data": [
+                [
+                    "source_system",
+                    "source_schema_physical_name",
+                    "source_table_physical_name",
+                    "source_table_identifier",
+                ],
+                ["CRM", "raw", "customer", "crm.customer"],
+                ["CRM", "raw_v2", "customer_v2", "crm.customer_v2"],
+                ["CRM", "raw", "orders", "crm.orders"],
+            ]
+        }
+    )
+
+    report = import_metadata(
+        project=project, source=ExcelSource(path=path), options=ImportOptions()
+    )
+
+    systems = {
+        s.name: (
+            s.schema_name,
+            sorted(s.tables.values_list("physical_table_name", flat=True)),
+        )
+        for s in SourceSystem.objects.filter(project=project)
+    }
+    assert systems == {
+        "CRM": ("raw", ["customer", "orders"]),
+        "CRM (raw_v2)": ("raw_v2", ["customer_v2"]),
+    }
+    (warning,) = [i for i in report.issues if i.code == "entity.duplicate_name"]
+    assert "Source System 'CRM' is given a second schema, 'raw_v2'" in warning.message

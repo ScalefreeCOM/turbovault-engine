@@ -1360,6 +1360,9 @@ several systems from one schema, one dbt source each, and the import merged them
   its schema when that is unambiguous (one system there not matched by another name of the file, one new name
   for it): a rename, as before. Otherwise it is a new system. Source tables are matched within their system.
 - The dbt import makes a system per dbt source. The warning that two dbt sources read one schema is gone.
+- A workbook (Excel, SQLite) that gives one system name two schemas gets two systems: the second schema's is
+  named `<name> (<schema>)`, with an `entity.duplicate_name` warning. Before, a name and schema pair was one
+  system.
 - Generation writes a dbt source per system; two in one schema are two `sources:` entries with the same
   `schema`. Two names giving the same dbt source name are still `NAM_008` (error).
 

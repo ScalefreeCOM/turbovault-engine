@@ -195,8 +195,11 @@ class _Resolver:
         if sheet is None:
             return
 
-        # System identity is (name, schema, database). Tables identified by
-        # source_table_identifier (or fall back to physical name).
+        # A row's system is (name, schema, database). A Source System is
+        # identified by its name, so a name given a second schema names another
+        # system: "<name> (<schema>)", as migration 0030 renames. Tables are
+        # identified by source_table_identifier (or fall back to physical name).
+        located: dict[str, str] = {}
         for row in sheet.rows:
             sys_name = row.get("source_system") or "Unknown System"
             schema = row.get("source_schema_physical_name") or "public"
@@ -210,8 +213,25 @@ class _Resolver:
             system_key = f"{sys_name}|{schema}|{database or ''}"
             system = self.model.source_systems.get(system_key)
             if system is None:
+                name = sys_name
+                if located.setdefault(sys_name, system_key) != system_key:
+                    base = f"{sys_name} ({schema})"
+                    name, number = base, 2
+                    while name in located:
+                        name, number = f"{base} {number}", number + 1
+                    located[name] = system_key
+                    self._warning(
+                        Code.ENTITY_DUPLICATE_NAME,
+                        f"Source System '{sys_name}' is given a second schema, "
+                        f"'{schema}'. A Source System's name is its identity: the "
+                        f"tables there belong to the Source System '{name}'.",
+                        location=self._loc(
+                            "source_data", row.row_number, "source_system"
+                        ),
+                        entity=EntityRef(type="source_system", name=name),
+                    )
                 system = DSourceSystem(
-                    name=sys_name, schema_name=schema, database_name=database
+                    name=name, schema_name=schema, database_name=database
                 )
                 self.model.source_systems[system_key] = system
                 # Also expose by name alone for resolver lookups elsewhere.
