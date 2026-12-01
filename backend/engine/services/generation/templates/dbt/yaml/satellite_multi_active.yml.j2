@@ -9,8 +9,10 @@ models:
     columns:
       - name: [[ parent_hashkey ]]
         description: "Parent entity hash key"
+[% if generate_tests %]
         data_tests:
           - not_null
+[% endif %]
       - name: [[ hashdiff_name ]]
         description: "Hash diff for change detection"
 [% for column in columns %]

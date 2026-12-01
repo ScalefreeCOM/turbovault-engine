@@ -631,7 +631,11 @@ class OutputConfiguration(BaseModel):
     )
 
     generate_tests: bool = Field(
-        True, description="Whether to generate dbt tests (for future use)"
+        True,
+        description=(
+            "Whether the generated models' YAML has dbt tests (data_tests); "
+            "a satellite's v1 view never has its own"
+        ),
     )
 
     generate_dbml: bool = Field(
@@ -684,6 +688,15 @@ class DbtProjectConfig(BaseModel):
         description=(
             "The dbt project's packages (packages.yml's list), written into the "
             "generated packages.yml; datavault4dbt is added when missing"
+        ),
+    )
+    datavault4dbt_dispatch: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The packages dbt searches for datavault4dbt's macros before "
+            "datavault4dbt itself (dbt_project.yml's dispatch:), e.g. the "
+            "project and a package with its own versions of them. Empty: no "
+            "dispatch is written, and dbt searches the project first"
         ),
     )
 

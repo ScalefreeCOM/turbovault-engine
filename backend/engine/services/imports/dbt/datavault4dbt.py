@@ -26,6 +26,7 @@ from typing import Any
 import yaml
 
 from engine.services.imports.dbt.extract import CapturedCall, is_unresolved
+from engine.services.imports.dbt.yaml_loading import load_yaml
 
 # Parameters per macro (without yaml_metadata), all supported versions.
 SIGNATURES: dict[str, frozenset[str]] = {
@@ -275,7 +276,7 @@ def interpret(call: CapturedCall) -> DvCall:
     metadata = call.kwargs.get("yaml_metadata")
     if isinstance(metadata, str) and metadata.strip():
         try:
-            loaded = yaml.safe_load(metadata)
+            loaded = load_yaml(metadata)
         except yaml.YAMLError as exc:
             loaded = None
             notes.append(

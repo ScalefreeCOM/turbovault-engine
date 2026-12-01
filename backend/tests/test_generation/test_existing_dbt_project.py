@@ -253,3 +253,128 @@ def test_source_tables_only_the_project_reads_are_kept(project, tmp_path):
     assert not _issues(report, "write.source_defined_twice")
     # TurboVault's file now: nothing more to keep
     assert not _issues(_generate(project, tmp_path), "write.sources_kept")
+
+
+# ---------------------------------------------------------------------------
+# The record, selection runs and the files issues name (issue #248)
+# ---------------------------------------------------------------------------
+
+
+def _write_record(tmp_path: Path, files: dict[str, str]) -> None:
+    path = _dbt(tmp_path) / ".turbovault" / "generated.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["files"].update(files)
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_record_entries_outside_the_folder_are_never_deleted(project, tmp_path):
+    """The record is the dbt project's file: anyone committing controls it."""
+    from engine.services.generation.dbt_target import checksum
+
+    _generate(project, tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me\n", encoding="utf-8")
+    linked = tmp_path / "linked.txt"
+    linked.write_text("keep me too\n", encoding="utf-8")
+    link = _dbt(tmp_path) / "models" / "link.sql"
+    link.symlink_to(linked)
+    _write_record(
+        tmp_path,
+        {
+            "../outside.txt": checksum(outside.read_bytes()),
+            str(outside): checksum(outside.read_bytes()),
+            "models/link.sql": checksum(linked.read_bytes()),
+        },
+    )
+
+    report = _generate(project, tmp_path, remove_stale_files=True)
+
+    assert outside.is_file() and linked.is_file() and link.is_symlink()
+    ignored = _issues(report, "write.record_entry_ignored")
+    assert len(ignored) == 3
+    assert ignored[0].location.paths == [".turbovault/generated.json"]
+    assert not {"../outside.txt", str(outside), "models/link.sql"} & set(
+        _record(tmp_path)
+    )
+
+
+def test_a_selection_run_reports_no_stale_files_and_keeps_the_record(project, tmp_path):
+    from engine.services.generation.types import EntityRef, EntitySelection
+
+    _generate(project, tmp_path)
+    before = _record(tmp_path)
+    satellite = _dbt(tmp_path) / "models/30_raw_vault/CUSTOMER_S_v0.sql"
+    satellite.write_text("-- edited\n", encoding="utf-8")
+
+    report = _generate(
+        project,
+        tmp_path,
+        entity_selection=EntitySelection(
+            only_entities=[EntityRef(type="hub", name="CUSTOMER_H")]
+        ),
+        remove_stale_files=True,
+    )
+
+    assert not [i for i in report.issues if i.code.startswith("write.stale_file")]
+    # The files it didn't select stay recorded, the changed one too
+    assert set(_record(tmp_path)) == set(before)
+    assert satellite.is_file()
+
+
+def test_write_issues_name_their_files(project, tmp_path):
+    root = _existing_project(tmp_path)
+    hub = root / "models/30_raw_vault/CUSTOMER_H.sql"
+    hub.parent.mkdir(parents=True)
+    hub.write_text("-- the project's version\n", encoding="utf-8")
+    legacy = root / "models" / "legacy"
+    legacy.mkdir()
+    (legacy / "CUSTOMER_PIT.sql").write_text("select 1\n", encoding="utf-8")
+
+    report = _generate(project, tmp_path)
+
+    (replaced,) = _issues(report, "write.files_replaced")
+    assert replaced.location.paths == ["models/30_raw_vault/CUSTOMER_H.sql"]
+    (twice,) = _issues(report, "write.model_defined_twice")
+    assert twice.location.paths[1] == "models/legacy/CUSTOMER_PIT.sql"
+    assert twice.location.paths[0].endswith("/CUSTOMER_PIT.sql")
+
+    _rename_hub("CLIENT_H")
+    (stale,) = [
+        i
+        for i in _issues(_generate(project, tmp_path), "write.stale_file")
+        if i.location.paths == ["models/30_raw_vault/CUSTOMER_H.sql"]
+    ]
+    assert "CUSTOMER_H.sql" in stale.message
+
+
+def test_yaml_files_defining_nothing_generated_arent_parsed(
+    project, tmp_path, monkeypatch
+):
+    from engine.services.generation import dbt_target
+
+    root = _existing_project(tmp_path)
+    marts = root / "models" / "marts"
+    marts.mkdir(parents=True)
+    for n in range(20):
+        (marts / f"mart_{n}.yml").write_text(
+            f"version: 2\nmodels:\n  - name: mart_{n}\n", encoding="utf-8"
+        )
+    (marts / "dup.yml").write_text(
+        "version: 2\nmodels:\n  - name: CUSTOMER_H\n", encoding="utf-8"
+    )
+    parsed: list[str] = []
+    original = dbt_target._yaml
+
+    def counting(path, text=None):
+        parsed.append(path.name)
+        return original(path, text)
+
+    monkeypatch.setattr(dbt_target, "_yaml", counting)
+
+    report = _generate(project, tmp_path)
+
+    assert not [name for name in parsed if name.startswith("mart_")]
+    assert "dup.yml" in parsed
+    assert any(
+        "dup.yml" in i.message for i in _issues(report, "write.model_defined_twice")
+    )

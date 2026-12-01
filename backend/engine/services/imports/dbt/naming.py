@@ -21,6 +21,7 @@ from itertools import combinations
 from typing import Any
 
 from engine.services.generation.folder_config import FolderConfig, folder_name
+from engine.services.imports.dbt.conventions import is_kind_folder
 
 # Most samples must follow a value for it to be suggested.
 _SHARE = 0.5
@@ -265,22 +266,30 @@ def _under(pattern: str, sample: FolderSample) -> bool:
 _VARYING_SHARE = 0.2
 
 
-def _varying_part(pattern: str, samples: Counter[FolderSample]) -> int | None:
+def _varying_part(
+    pattern: str,
+    samples: Counter[FolderSample],
+    own: Counter[FolderSample] | None = None,
+) -> int | None:
     """The first fixed folder of ``pattern`` that is one of several the
     models use in its place (e.g. a folder per source: ``crm/``, ``erp/``,
     ``web/``), or None.
 
     A placeholder can't stand for it, so the pattern ends above it: models
-    keep their own folders below.
+    keep their own folders below. ``own``: the samples the pattern is for,
+    when ``samples`` adds the layer's other kinds of model. A folder named
+    after a kind (``hubs/``, ``02_satellites/``) varies only if those vary:
+    the other kinds sit in folders of their own.
     """
     parts = pattern.split("/")
-    total = sum(samples.values())
     for index in range(1, len(parts)):
         if _PLACEHOLDER.search(parts[index]):
             continue
+        compared = own if own is not None and is_kind_folder(parts[index]) else samples
+        total = sum(compared.values())
         above = "/".join(parts[:index])
         others: Counter[str] = Counter()
-        for sample, count in samples.items():
+        for sample, count in compared.items():
             folder = _filled(above, sample)
             if not sample.folder.startswith(f"{folder}/"):
                 continue
@@ -331,7 +340,7 @@ def infer_folder(
     if not counts:
         return None
     pattern, matching = _best(counts, prefer=prefer, rank=_folder_rank)
-    varying = _varying_part(pattern, distinct + Counter(context))
+    varying = _varying_part(pattern, distinct + Counter(context), own=distinct)
     if varying is not None:
         pattern = "/".join(pattern.split("/")[:varying])
         matching = sum(n for s, n in distinct.items() if _under(pattern, s))

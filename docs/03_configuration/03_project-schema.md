@@ -498,6 +498,7 @@ generation writes back into the generated `dbt_project.yml`.
 | `models` | mapping | No | The project's `models:` block (folder-level `+materialized`, `+schema`, `+tags`, hooks, ...) without the project-name level. Generation merges it with TurboVault's layer folders, whose settings win for those folders |
 | `settings` | mapping | No | Other `dbt_project.yml` settings, written as they are: `version`, paths, `clean-targets`, `seeds:`, `snapshots:`, `on-run-start`, `dispatch`, other packages' `models:` entries, ... TurboVault's model paths are added to the imported `model-paths` |
 | `packages` | list | No | The dbt project's packages, as `packages.yml` lists them. Generation writes them into `packages.yml`, adding datavault4dbt when none of them is |
+| `datavault4dbt_dispatch` | list | No | The packages dbt searches for datavault4dbt's macros before datavault4dbt: the project and packages with their own versions of them (`default__hub`, ...). Set, the generated `dbt_project.yml` gets `dispatch: [{macro_namespace: datavault4dbt, search_order: [..., datavault4dbt]}]`, replacing a dispatch for datavault4dbt in `settings`. Empty (default): none is written, and dbt searches the project before datavault4dbt anyway |
 
 The project's name and profile go to `output.dbt_project_name` and
 `configuration.profile_name`.
@@ -522,6 +523,7 @@ dbt_project:
       version: [">=1.9.0", "<2.0.0"]
     - package: dbt-labs/dbt_utils
       version: 1.3.0
+  datavault4dbt_dispatch: [analytics, company_macros]
 ```
 
 ---

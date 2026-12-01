@@ -20,6 +20,7 @@ reported on its model and left out; its entity is recorded as skipped, so
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
@@ -78,7 +79,7 @@ from engine.services.imports.domain import (
     link_hub_problem,
 )
 from engine.services.imports.errors import Code, make_issue
-from engine.services.imports.types import DbtSource, EntityRef, Issue
+from engine.services.imports.types import DbtSource, EntityRef, Issue, IssueLocation
 from engine.services.runtime_config import EngineRuntimeConfig
 from engine.services.source_values import DEFAULT_LOAD_DATE, fill_placeholders
 
@@ -283,10 +284,13 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self.artifacts = artifacts
         self.source = source
         self.config = runtime_config
-        self.index = ProjectIndex(artifacts)
+        self.index = ProjectIndex(
+            artifacts,
+            exclude_folders=source.exclude_folders,
+            import_business_vault=source.import_business_vault,
+        )
         self.domain = DomainModel()
         self.issues: list[Issue] = []
-        self._systems_by_location: dict[tuple[str, str | None], DSourceSystem] = {}
         # Systems of pre-stages placed in a schema of their name (no dbt
         # source gave them one yet)
         self._placed_systems: set[str] = set()
@@ -361,6 +365,82 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self.domain.project_settings = self._project_settings()
         self._report_unmapped()
         return self.domain, self.issues
+
+    def _among_the_vault(self) -> dict[str, str]:
+        """Models that sit among the Data Vault, by unique id: where.
+
+        In a folder with a Hub, Link, Satellite, PIT or reference table built
+        with datavault4dbt, or read by one (ref() or a relationships test),
+        whether that one is imported or not.
+        """
+        entities = [
+            model
+            for model in self.index.models.values()
+            if model.macro not in (None, "stage")
+        ]
+        folders = {str(PurePosixPath(model.path).parent) for model in entities}
+        among: dict[str, str] = {}
+        for model in entities:
+            node = model.node
+            read = [
+                *((node.get("depends_on") or {}).get("nodes") or []),
+                *self.index.tested_references(model.unique_id),
+            ]
+            for unique_id in read:
+                among.setdefault(
+                    str(unique_id),
+                    f"is read by the {model.macro} '{model.name}'",
+                )
+        for model in self.index.models.values():
+            folder = str(PurePosixPath(model.path).parent)
+            if model.path and folder in folders:
+                among[model.unique_id] = (
+                    f"sits among the Data Vault models in '{folder}'"
+                )
+        return among
+
+    def _report_left_out(self) -> None:
+        """One note per folder whose models the import leaves out."""
+        by_folder: dict[str, list[str]] = {}
+        for unique_id, folder in self.index.left_out.items():
+            if unique_id not in self._mapped:  # not read as a pre-stage
+                by_folder.setdefault(folder, []).append(unique_id)
+        excluded = {f.lower() for f in self.index.excluded_folders}
+        for folder, ids in sorted(by_folder.items()):
+            count = f"{len(ids)} model{'s' if len(ids) != 1 else ''}"
+            if folder.lower() in excluded:
+                message = (
+                    f"{count} of the excluded folder '{folder}' left out: "
+                    f"{'it stays' if len(ids) == 1 else 'they stay'} in the dbt "
+                    "project"
+                )
+                suggestion = None
+            else:
+                kinds = Counter(
+                    self.index.left_out_macros.get(unique_id) or "other"
+                    for unique_id in ids
+                )
+                listed = ", ".join(f"{n} {macro}" for macro, n in sorted(kinds.items()))
+                message = (
+                    f"{count} of the Business Vault folder '{folder}' left out "
+                    f"({listed}): business Hubs, Links and Satellites stay in the "
+                    "dbt project. PITs, reference tables and snapshot controls "
+                    "there are imported"
+                )
+                suggestion = (
+                    "To import them as Raw Vault entities, import the Business "
+                    "Vault too (CLI: --import-business-vault)"
+                )
+            self.issues.append(
+                make_issue(
+                    severity="info",
+                    code=Code.DBT_MODELS_LEFT_OUT,
+                    stage="parse",
+                    message=message,
+                    location=IssueLocation(file=folder),
+                    suggestion=suggestion,
+                )
+            )
 
     # -- issues ---------------------------------------------------------------
 
@@ -450,8 +530,8 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
     ) -> DSourceSystem:
         """The source system of a dbt source (or, with ``name``, of a model).
 
-        Systems are identified by where they live, like TurboVault's: dbt
-        sources sharing a schema become one system, named after the first.
+        One per dbt source, by its name, like TurboVault's: several may read
+        one schema.
         """
         schema, database = self._location(node)
         system_name = (
@@ -459,50 +539,29 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             or self._source_spelling(node)
             or str(node.get("source_name") or schema)
         )
-        key = (schema.lower(), database.lower() if database else None)
-        system = self._systems_by_location.get(key)
-        named = self._system_named(system_name) if system is None else None
-        if named is not None and named.name in self._placed_systems:
-            # The pre-stages' system of that name: it lives where this source
-            # does
-            self._placed_systems.discard(named.name)
-            self._systems_by_location = {
-                k: v for k, v in self._systems_by_location.items() if v is not named
-            }
-            named.schema_name, named.database_name = schema, database
-            self._systems_by_location[key] = named
-            return named
-        if system is None:
-            system = DSourceSystem(
-                name=system_name,
-                schema_name=schema,
-                database_name=database,
-                description=(
-                    self._description(node.get("source_description"))
-                    if name is None
-                    else None
-                ),
-                # dbt sets these on stages only: tables inherit nothing else.
-                include_source_columns=CLEAR,
-                enable_ghost_records=CLEAR,
-                delivery_method=CLEAR,
-            )
-            self._systems_by_location[key] = system
-            self.domain.source_systems[system.name] = system
-        elif (
-            name is None
-            and system.name != system_name
-            and ("schema", system.name, system_name) not in self._warned
-        ):
-            self._warned.add(("schema", system.name, system_name))
-            self._issue(
-                None,
-                "warning",
-                Code.DBT_PARAMETER_UNSUPPORTED,
-                f"The dbt sources '{system.name}' and '{system_name}' read the same "
-                f"schema '{schema}': TurboVault keeps one source system, so "
-                f"'{system_name}' tables are generated as source('{system.name}', ...)",
-            )
+        system = self._system_named(system_name)
+        if system is not None:
+            if system.name in self._placed_systems:
+                # The pre-stages' system of that name: it lives where this
+                # source does
+                self._placed_systems.discard(system.name)
+                system.schema_name, system.database_name = schema, database
+            return system
+        system = DSourceSystem(
+            name=system_name,
+            schema_name=schema,
+            database_name=database,
+            description=(
+                self._description(node.get("source_description"))
+                if name is None
+                else None
+            ),
+            # dbt sets these on stages only: tables inherit nothing else.
+            include_source_columns=CLEAR,
+            enable_ghost_records=CLEAR,
+            delivery_method=CLEAR,
+        )
+        self.domain.source_systems[system.name] = system
         return system
 
     def _columns(
@@ -621,25 +680,20 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         name = named or folder or str(node.get("schema") or "")
         system = self._system_named(name)
         if system is None:
-            # A system is where it lives (one per schema), and dbt gives a
-            # system of pre-stages none: it is placed in a schema of its name,
-            # until a dbt source of the name gives it its own
+            # dbt gives a system of pre-stages no schema: it is placed in a
+            # schema of its name, until a dbt source of the name gives it its
+            # own
             _, database = self._location(node)
-            schema = dbt_source_name(name)
-            key = (schema.lower(), database.lower() if database else None)
-            system = self._systems_by_location.get(key)
-            if system is None:
-                system = DSourceSystem(
-                    name=name,
-                    schema_name=schema,
-                    database_name=database,
-                    include_source_columns=CLEAR,
-                    enable_ghost_records=CLEAR,
-                    delivery_method=CLEAR,
-                )
-                self._systems_by_location[key] = system
-                self._placed_systems.add(system.name)
-                self.domain.source_systems[system.name] = system
+            system = DSourceSystem(
+                name=name,
+                schema_name=dbt_source_name(name),
+                database_name=database,
+                include_source_columns=CLEAR,
+                enable_ghost_records=CLEAR,
+                delivery_method=CLEAR,
+            )
+            self._placed_systems.add(system.name)
+            self.domain.source_systems[system.name] = system
         return system
 
     def _system_named(self, name: str) -> DSourceSystem | None:
@@ -1578,11 +1632,14 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
     ) -> tuple[_HubInfo, str] | None:
         """The Hub a foreign hash key references, and the alias it has.
 
-        Matched by the Hub's hash key. An aliased reference (e.g. the second
-        Hub of a self-link) is matched, among the Hubs with as many business
-        keys as the stage hashes into it, by a Hub the stages load under that
-        hash key, else the Hub the key names (the longest name it contains),
-        else the one Hub the link already references.
+        Matched by the Hub's hash key, else by the link's relationships test
+        on the column (``to: ref('customer_h')``), which is the project's own
+        word: with one, nothing is guessed. Without, an aliased reference
+        (e.g. the second Hub of a self-link) is matched, among the Hubs with
+        as many business keys as the stage hashes into it, by a Hub the
+        stages load under that hash key, else the Hub the key names (the
+        longest name it contains), else the one Hub the link already
+        references.
         """
         stage_names = {stage.model.name for stage in stages}
         lowered = foreign_hashkey.lower()
@@ -1592,7 +1649,14 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             named = [h for h in named if stage_names & set(h.stages)] or named
         if len(named) == 1:
             return named[0], ""
-        if not named:
+        # A relationships test on the column names the Hub: no guessing
+        has_test = bool(self.index.referenced(model.unique_id, foreign_hashkey))
+        tested = self._tested_hubs(model, foreign_hashkey, named or standard)
+        if len(tested) == 1:
+            hub = tested[0]
+            aliased = (hub.hub.hashkey_name or "").lower() != lowered
+            return hub, foreign_hashkey if aliased else ""
+        if not named and not has_test:
             width = next(
                 (
                     len(hashed)
@@ -1637,20 +1701,67 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 parameter="foreign_hashkeys",
             )
             return None
+        missing = self._missing_hub(model, foreign_hashkey)
         self._issue(
             model,
             "error",
             Code.DBT_LINK_HUB_AMBIGUOUS,
             f"Link '{model.name}': the foreign hash key '{foreign_hashkey}' "
-            + ("matches several Hubs" if len(named) > 1 else "matches no imported Hub")
+            + (
+                missing
+                or (
+                    "matches several Hubs"
+                    if len(named) > 1
+                    else "matches no imported Hub"
+                )
+            )
             + "; the link is left out",
             parameter="foreign_hashkeys",
             suggestion=(
-                "Name the foreign hash key like the Hub's hash key, or import "
+                "Name the foreign hash key like the Hub's hash key, or add a "
+                "relationships test to the Hub on the link's column, or import "
                 "the Hub it references."
             ),
         )
         return None
+
+    def _tested_hubs(
+        self, model: DbtModel, column: str, candidates: list[_HubInfo]
+    ) -> list[_HubInfo]:
+        """The candidate Hubs the link's relationships tests on ``column``
+        reference."""
+        names = {
+            self.index.models[target].name
+            for target in self.index.referenced(model.unique_id, column)
+            if target in self.index.models
+        }
+        return [hub for hub in candidates if hub.model.name in names]
+
+    def _missing_hub(self, model: DbtModel, column: str) -> str | None:
+        """Why the model a link's relationships test references on ``column``
+        isn't an imported Hub, or None without such a test."""
+        targets = self.index.referenced(model.unique_id, column)
+        if not targets:
+            return None
+        target = targets[0]
+        referenced = self.index.models.get(target)
+        name = referenced.name if referenced else target.split(".")[-1]
+        if target in self.index.left_out:
+            why = f"it is in the left-out folder '{self.index.left_out[target]}'"
+        elif referenced is None:
+            why = "it isn't a model of this dbt project"
+        elif referenced.macro is None:
+            why = "it doesn't use datavault4dbt's hub macro"
+        elif referenced.macro not in ("hub",):
+            why = f"it is a {referenced.macro}, not a Hub"
+        elif ("hub", name) in self.domain.skipped:
+            why = f"it was left out ({self.domain.skipped[('hub', name)].reason})"
+        else:
+            why = "its hash key is another one"
+        return (
+            f"references '{name}' (relationships test), which isn't imported as "
+            f"a Hub: {why}"
+        )
 
     # -- Satellites -------------------------------------------------------------
 
@@ -2196,9 +2307,11 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         """Groups from the project's subject folders (spec D28).
 
         Below the folder all Hubs, Links and Satellites share (at least
-        ``models/<layer>``), most folders hold entities of several kinds: a
-        subject area each (``models/rdv/customer/``), not a kind of model
-        (``models/rdv/hubs/``). Every entity in one is in its group.
+        ``models/<layer>``), an entity's subject folder is the first one not
+        named after a kind of model: ``models/rdv/customer/`` or, below kind
+        folders, ``models/rdv/hubs/customer/``. Most of these hold entities
+        of several kinds (counting a name in every kind folder): a subject
+        area each, not a kind of model. Every entity in one is in its group.
         """
         core = {
             key: PurePosixPath(models[0].path).parent.parts
@@ -2215,27 +2328,28 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         depth = len(prefix)
         if depth < 2:
             return {}
+
+        def subject(parts: tuple[str, ...]) -> str | None:
+            if list(parts[:depth]) != prefix:
+                return None
+            return next(
+                (part for part in parts[depth:] if not is_kind_folder(part)), None
+            )
+
         kinds: dict[str, set[str]] = {}
         for key, parts in core.items():
-            if len(parts) > depth:
-                kinds.setdefault(parts[depth], set()).add(key[0])
-        subjects = {
-            name
-            for name, found in kinds.items()
-            if len(found) > 1 and not is_kind_folder(name)
-        }
+            name = subject(parts)
+            if name is not None:
+                kinds.setdefault(name, set()).add(key[0])
+        subjects = {name for name, found in kinds.items() if len(found) > 1}
         if len(kinds) < 2 or len(subjects) * 2 < len(kinds):
             return {}
         groups: dict[tuple[str, str], str] = {}
         for key, models in self._models_of.items():
             for model in models:
-                parts = PurePosixPath(model.path).parent.parts
-                if (
-                    len(parts) > depth
-                    and list(parts[:depth]) == prefix
-                    and not is_kind_folder(parts[depth])
-                ):
-                    groups[key] = parts[depth]
+                name = subject(PurePosixPath(model.path).parent.parts)
+                if name is not None:
+                    groups[key] = name
                     break
         return groups
 
@@ -2393,13 +2507,31 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
     # -- report -----------------------------------------------------------------
 
     def _report_unmapped(self) -> None:
+        self._report_left_out()
+        among = self._among_the_vault()
         for model in self.index.models.values():
             if model.unique_id in self._mapped or model.call is not None:
                 continue
+            if model.unique_id in self.index.left_out:
+                continue  # reported per folder
             if model.capture is not None and (
                 model.capture.error or model.capture.package_calls
             ):
                 continue  # already reported: render failed, macro unsupported
+            where = among.get(model.unique_id)
+            if where is not None:
+                self._issue(
+                    model,
+                    "warning",
+                    Code.DBT_ENTITY_NOT_DATAVAULT4DBT,
+                    f"Model '{model.name}' {where} but uses no datavault4dbt "
+                    "macro: it isn't imported and stays in the dbt project",
+                    suggestion=(
+                        "Build it with datavault4dbt's macros to import it, or "
+                        "keep maintaining it in the dbt project."
+                    ),
+                )
+                continue
             self._issue(
                 model,
                 "info",

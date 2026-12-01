@@ -178,7 +178,7 @@ def write_project_config(config_path: Path, config) -> None:
         dbt_project: dict = {}
         if config.dbt_project.path is not None:
             dbt_project["path"] = str(config.dbt_project.path)
-        for key in ("vars", "models", "settings", "packages"):
+        for key in ("vars", "models", "settings", "packages", "datavault4dbt_dispatch"):
             if value := getattr(config.dbt_project, key):
                 dbt_project[key] = value
         if dbt_project:
@@ -207,6 +207,7 @@ _SETTING_LOCATIONS: dict[str, tuple[str, ...]] = {
     "dbt_project_models": ("dbt_project", "models"),
     "dbt_project_settings": ("dbt_project", "settings"),
     "dbt_packages": ("dbt_project", "packages"),
+    "datavault4dbt_dispatch": ("dbt_project", "datavault4dbt_dispatch"),
 }
 
 

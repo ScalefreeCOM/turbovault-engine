@@ -53,17 +53,18 @@ def plan_prestage_skips(export: ProjectExport) -> PrestageSkips:
             code=Code.SQLMESH_UNSUPPORTED_PRESTAGE,
             stage="render",
             message=(
-                f"Pre-stage '{prestage.model_name}' is a model of the dbt "
+                f"Pre-stage '{model_name}' is a model of the dbt "
                 "project, which SQLMesh output can't read. Its stage and the "
                 "hubs, links and satellites loaded from it are skipped."
             ),
-            entity=EntityRef(type="prestage", name=prestage.model_name),
+            entity=EntityRef(type="prestage", name=model_name),
             suggestion=(
                 "Generate dbt output for this project, or create the pre-stage's "
                 "data as a table or view and describe it as a physical source table."
             ),
         )
-        for prestage in export.prestages
+        # One warning per model: several stages may read one pre-stage model
+        for model_name in dict.fromkeys(p.model_name for p in export.prestages)
     ]
 
     entities: dict[tuple[str, str], str] = {}

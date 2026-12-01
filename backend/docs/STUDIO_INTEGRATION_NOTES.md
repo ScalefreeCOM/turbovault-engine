@@ -6,47 +6,51 @@ request that changes something Studio-relevant updates this file.
 
 **Status markers:** **Released** (in an Engine release) · **Merged** (on `main`, not yet released) ·
 **In review** (open pull request) · **Planned** (decided, not implemented; field names may still change; the
-section is completed when the Engine change lands). Items 1–29 ship in 0.25.0 (release pull request #236).
+section is completed when the Engine change lands). Items 1–3 were released in 0.24.0, items 4–29 in 0.25.0 (item 1 was reworked in 0.25.0).
 
 | # | Change | Status | Studio work |
 |---|--------|--------|-------------|
-| 1 | [Pre-stages](#1-pre-stages) | Merged (Engine PR #232, reworked in PR #238) | Show pre-stages (table type, columns) and map onto them; show the "generate into your dbt project" warning |
-| 2 | [Snapshot control model names](#2-snapshot-control-model-names) | Merged (Engine PR #232) | Template editor: new template variables |
-| 3 | [Outdated stage template warning](#3-outdated-stage-template-warning) | Merged (Engine PR #232) | Show the warning; keep Studio-stored stage templates current |
-| 4 | [dbt project import](#4-dbt-project-import) | Merged (PR #238) | Upload artifacts, pass the project's settings, options, review the report |
-| 5 | [Model names, paths and configs](#5-model-names-paths-and-configs) | Merged (PR #238) | Edit a generated model's name, folder, schema, materialization, tags, config; stage/pre-stage naming patterns |
-| 6 | [Hash diff name and alias](#6-hash-diff-name-and-alias) | Merged (PR #238) | Two Satellite fields |
-| 7 | [Stage options and missing columns](#7-stage-options-and-missing-columns) | Merged (PR #238) | Project defaults, source system and table overrides; flag a column as missing |
-| 8 | [Derived columns that shadow a source column](#8-derived-columns-that-shadow-a-source-column) | Merged (PR #238) | Allow a derived column with a source column's name |
-| 9 | [Satellite v1 options](#9-satellite-v1-options) | Merged (PR #238) | Satellite fields for its v1 view |
-| 10 | [Hub, Link, PIT and snapshot control options; delivery method](#10-hub-link-pit-and-snapshot-control-options-delivery-method) | Merged (PR #238) | Fields on Hubs, Links, mappings, Satellites, source systems/tables, PITs and snapshot controls; two project settings |
+| 1 | [Pre-stages](#1-pre-stages) | Released 0.24.0 (PR #232), reworked in 0.25.0 (PR #238) | Show pre-stages (table type, columns) and map onto them; show the "generate into your dbt project" warning |
+| 2 | [Snapshot control model names](#2-snapshot-control-model-names) | Released 0.24.0 (PR #232) | Template editor: new template variables |
+| 3 | [Outdated stage template warning](#3-outdated-stage-template-warning) | Released 0.24.0 (PR #232) | Show the warning; keep Studio-stored stage templates current |
+| 4 | [dbt project import](#4-dbt-project-import) | Released 0.25.0 (PR #238) | Upload artifacts, pass the project's settings, options, review the report |
+| 5 | [Model names, paths and configs](#5-model-names-paths-and-configs) | Released 0.25.0 (PR #238) | Edit a generated model's name, folder, schema, materialization, tags, config; stage/pre-stage naming patterns |
+| 6 | [Hash diff name and alias](#6-hash-diff-name-and-alias) | Released 0.25.0 (PR #238) | Two Satellite fields |
+| 7 | [Stage options and missing columns](#7-stage-options-and-missing-columns) | Released 0.25.0 (PR #238) | Project defaults, source system and table overrides; flag a column as missing |
+| 8 | [Derived columns that shadow a source column](#8-derived-columns-that-shadow-a-source-column) | Released 0.25.0 (PR #238) | Allow a derived column with a source column's name |
+| 9 | [Satellite v1 options](#9-satellite-v1-options) | Released 0.25.0 (PR #238) | Satellite fields for its v1 view |
+| 10 | [Hub, Link, PIT and snapshot control options; delivery method](#10-hub-link-pit-and-snapshot-control-options-delivery-method) | Released 0.25.0 (PR #238) | Fields on Hubs, Links, mappings, Satellites, source systems/tables, PITs and snapshot controls; two project settings |
 | 11 | [Custom models](#11-custom-models) | Postponed | List, view and edit custom models |
-| 12 | [Layer folders renumbered](#12-layer-folders-renumbered) | Merged (PR #238) | Use the new folder names wherever Studio shows or builds model paths |
-| 13 | [JSON export and import of the new settings; snapshot controls](#13-json-export-and-import-of-the-new-settings-snapshot-controls) | Merged (PR #238) | Show the new `snapshot_control` plan entities; keep `generation_config` when Studio builds or edits exports |
-| 14 | [Links select their dependent child keys](#14-links-select-their-dependent-child-keys) | Merged (PR #238) | Template editor: new variable `dependent_child_keys`; tell users their links gain columns |
-| 15 | [Snapshot control logic as datavault4dbt reads it](#15-snapshot-control-logic-as-datavault4dbt-reads-it) | Merged (PR #238) | Offer the components datavault4dbt computes; show `SNAP_002`; template editor variables |
-| 16 | [An imported dbt_project.yml comes back](#16-an-imported-dbt_projectyml-comes-back) | Merged (PR #238) | Store two new project settings and pass them to generation; reconcile with the manual dbt_project.yml |
-| 17 | [Default tags setting](#17-default-tags-setting) | Merged (PR #238) | A project switch; the tag field of a model's settings now adds tags |
-| 18 | [Folder structure; model folders setting; layers without schema](#18-folder-structure-model-folders-setting-layers-without-schema) | Merged (PR #238) | Folder pattern settings with placeholders; the model folders switch; "no custom schema" per layer |
-| 19 | [Project settings a dbt project suggests; packages](#19-project-settings-a-dbt-project-suggests-packages) | Merged (PR #238) | Show the suggestions after a dry run, apply the accepted ones to the project's settings; store the packages |
-| 20 | [Round trip: what a dbt import reads back; generation fixes](#20-round-trip-what-a-dbt-import-reads-back-generation-fixes) | Merged (PR #238) | None required; generated output changes in two places (stage hash key order, models without settings) |
-| 21 | [Generating into an existing dbt project](#21-generating-into-an-existing-dbt-project) | Merged (PR #238) | Nothing for zip downloads; new generation options and issue codes; the record file in generated output |
-| 22 | [Output attributes of #235, consolidated](#22-output-attributes-of-235-consolidated) | Merged (PR #238) | Code written against #235 (on `main`): use `ModelOutput` rows instead of the `generation_config` fields; `--standard-folders` instead of `--standard-paths`; the new template helpers |
-| 23 | [Projects in the admin's dropdowns](#23-projects-in-the-admins-dropdowns) | Merged (PR #238) | None (Django admin only); Studio's own pickers should do the same |
-| 24 | [Progress details](#24-progress-details) | Merged (PR #240) | Optional: a run log and real progress bars from `ProgressEvent.detail` |
-| 25 | [Workbook prejoins and effectivity](#25-workbook-prejoins-and-effectivity) | Merged (PR #241) | Copy for `entity.imported_differently`; tell users that re-importing a workbook with link prejoins changes those links' hash keys |
-| 26 | [Links without hubs; tables prejoined more than one way](#26-links-without-hubs-tables-prejoined-more-than-one-way) | Merged (PR #242) | Allow non-historized Links without Hubs and standard Links with one; copy for `validate.link.no_hashkey_input` and `validate.link.too_few_hubs`; prejoins identified by their join |
-| 27 | [Previews of an entity's or a project's models and project files](#27-previews-of-an-entitys-or-a-projects-models-and-project-files) | Merged (PR #244) | Preview models and `dbt_project.yml` with Studio's settings and templates |
-| 28 | [What only the dbt output applies](#28-what-only-the-dbt-output-applies) | Merged (PR #244) | Mark dbt-only fields and settings from `frameworks`; show `render.sqlmesh.settings_ignored` |
-| 29 | [Every setting a dbt project tells, also the ones that match](#29-every-setting-a-dbt-project-tells-also-the-ones-that-match) | In review (PR #245) | Show what the import found next to the project's settings, matching or not; read `current` and `source` instead of comparing yourself |
+| 12 | [Layer folders renumbered](#12-layer-folders-renumbered) | Released 0.25.0 (PR #238) | Use the new folder names wherever Studio shows or builds model paths |
+| 13 | [JSON export and import of the new settings; snapshot controls](#13-json-export-and-import-of-the-new-settings-snapshot-controls) | Released 0.25.0 (PR #238) | Show the new `snapshot_control` plan entities; keep `generation_config` when Studio builds or edits exports |
+| 14 | [Links select their dependent child keys](#14-links-select-their-dependent-child-keys) | Released 0.25.0 (PR #238) | Template editor: new variable `dependent_child_keys`; tell users their links gain columns |
+| 15 | [Snapshot control logic as datavault4dbt reads it](#15-snapshot-control-logic-as-datavault4dbt-reads-it) | Released 0.25.0 (PR #238) | Offer the components datavault4dbt computes; show `SNAP_002`; template editor variables |
+| 16 | [An imported dbt_project.yml comes back](#16-an-imported-dbt_projectyml-comes-back) | Released 0.25.0 (PR #238) | Store two new project settings and pass them to generation; reconcile with the manual dbt_project.yml |
+| 17 | [Default tags setting](#17-default-tags-setting) | Released 0.25.0 (PR #238) | A project switch; the tag field of a model's settings now adds tags |
+| 18 | [Folder structure; model folders setting; layers without schema](#18-folder-structure-model-folders-setting-layers-without-schema) | Released 0.25.0 (PR #238) | Folder pattern settings with placeholders; the model folders switch; "no custom schema" per layer |
+| 19 | [Project settings a dbt project suggests; packages](#19-project-settings-a-dbt-project-suggests-packages) | Released 0.25.0 (PR #238) | Show the suggestions after a dry run, apply the accepted ones to the project's settings; store the packages |
+| 20 | [Round trip: what a dbt import reads back; generation fixes](#20-round-trip-what-a-dbt-import-reads-back-generation-fixes) | Released 0.25.0 (PR #238) | None required; generated output changes in two places (stage hash key order, models without settings) |
+| 21 | [Generating into an existing dbt project](#21-generating-into-an-existing-dbt-project) | Released 0.25.0 (PR #238) | Nothing for zip downloads; new generation options and issue codes; the record file in generated output |
+| 22 | [Output attributes of #235, consolidated](#22-output-attributes-of-235-consolidated) | Released 0.25.0 (PR #238) | Code written against #235 (on `main`): use `ModelOutput` rows instead of the `generation_config` fields; `--standard-folders` instead of `--standard-paths`; the new template helpers |
+| 23 | [Projects in the admin's dropdowns](#23-projects-in-the-admins-dropdowns) | Released 0.25.0 (PR #238) | None (Django admin only); Studio's own pickers should do the same |
+| 24 | [Progress details](#24-progress-details) | Released 0.25.0 (PR #240) | Optional: a run log and real progress bars from `ProgressEvent.detail` |
+| 25 | [Workbook prejoins and effectivity](#25-workbook-prejoins-and-effectivity) | Released 0.25.0 (PR #241) | Copy for `entity.imported_differently`; tell users that re-importing a workbook with link prejoins changes those links' hash keys |
+| 26 | [Links without hubs; tables prejoined more than one way](#26-links-without-hubs-tables-prejoined-more-than-one-way) | Released 0.25.0 (PR #242) | Allow non-historized Links without Hubs and standard Links with one; copy for `validate.link.no_hashkey_input` and `validate.link.too_few_hubs`; prejoins identified by their join |
+| 27 | [Previews of an entity's or a project's models and project files](#27-previews-of-an-entitys-or-a-projects-models-and-project-files) | Released 0.25.0 (PR #244) | Preview models and `dbt_project.yml` with Studio's settings and templates |
+| 28 | [What only the dbt output applies](#28-what-only-the-dbt-output-applies) | Released 0.25.0 (PR #244) | Mark dbt-only fields and settings from `frameworks`; show `render.sqlmesh.settings_ignored` |
+| 29 | [Every setting a dbt project tells, also the ones that match](#29-every-setting-a-dbt-project-tells-also-the-ones-that-match) | Released 0.25.0 (PR #245) | Show what the import found next to the project's settings, matching or not; read `current` and `source` instead of comparing yourself |
+| 30 | [dbt import feedback: YAML with tabs, column types, tests, shared pre-stages](#30-dbt-import-feedback-yaml-with-tabs-column-types-tests-shared-pre-stages) | In review | The tests setting now works (template variable `generate_tests`); an action for another stage on a pre-stage |
+| 31 | [Business Vault left out; groups below kind folders; source systems by name](#31-business-vault-left-out-groups-below-kind-folders-source-systems-by-name) | In review | Two dbt import options; source systems unique by name instead of by schema (Studio's checks, messages); copy for `dbt.models_left_out`; a minor Engine release (0.26.0) |
+| 32 | [Link Hubs by relationships tests; Data Vault models without datavault4dbt; dispatch](#32-link-hubs-by-relationships-tests-data-vault-models-without-datavault4dbt-dispatch) | In review | A project setting (`datavault4dbt_dispatch`, a list); copy for `dbt.entity_not_datavault4dbt` and `dbt.macros_overridden` |
+| 33 | [Generating into an existing dbt project: issue #248](#33-generating-into-an-existing-dbt-project-issue-248) | In review | Read file paths from `IssueLocation.paths`; drop the workarounds for record paths and selection runs |
 
-Background for items 4–23 and 27–28: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
+Background for items 4–23, 27–28 and 30–32: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 ---
 
 ## 1. Pre-stages
 
-**Status:** Merged with Engine PR #232, then reworked in PR #238 (merged): pre-stages no longer store SQL. This section describes the reworked state; [Changes since PR #232](#changes-since-pr-232)
+**Status:** Released in 0.24.0 (Engine PR #232), reworked in 0.25.0 (PR #238): pre-stages no longer store SQL. This section describes the reworked state; [Changes since PR #232](#changes-since-pr-232)
 lists the differences. Engine docs: domain model §3.5, generation pipeline, validation rules, JSON import,
 admin guide.
 
@@ -172,7 +176,7 @@ has no `prestage` entry. The single-file outputs (JSON, DBML) still count pre-st
 
 ## 2. Snapshot control model names
 
-**Status:** Merged, Engine PR #232 (fix).
+**Status:** Released in 0.24.0, Engine PR #232 (fix).
 
 A snapshot control stored with a `_v0` / `_v1` suffix (e.g. `control_snap_v0`) got YAML describing
 `control_snap_v0_v0` / `control_snap_v0_v1`, matching no model, so its tests never ran. The model files were
@@ -188,7 +192,7 @@ named correctly.
 
 ## 3. Outdated stage template warning
 
-**Status:** Merged, Engine PR #232.
+**Status:** Released in 0.24.0, Engine PR #232.
 
 Workspace copies of the templates (seeded by `workspace init`, stored as `ModelTemplate` rows) take
 precedence over the bundled files. A stage template copied before pre-stages existed reads every table as a
@@ -203,7 +207,7 @@ dbt source; for a pre-stage, dbt would fail to find that source.
 
 ## 4. dbt project import
 
-**Status:** Merged (Engine PR #238), spec Phases 2–5. It covers:
+**Status:** Released in 0.25.0 (Engine PR #238), spec Phases 2–5. It covers:
 
 - the `DbtSource` in the import pipeline, with artifact detection and its issues, and the CLI;
 - the mapping of stages, pre-stages (also from seeds, snapshots and other packages' models), Hubs, Links,
@@ -328,7 +332,7 @@ warehouse.
 
 ## 5. Model names, paths and configs
 
-**Status:** Merged (Engine PR #238). Engine docs: domain model §10, generation pipeline ("Model
+**Status:** Released in 0.25.0 (Engine PR #238). Engine docs: domain model §10, generation pipeline ("Model
 names, folders and settings"), validation rules, project schema (naming patterns).
 
 Every generated dbt model can keep its own name, folder, alias, schema, database, materialization, tags and
@@ -463,7 +467,7 @@ Helpers: `engine.models.model_output.model_name_error(name)`, `folder_error(fold
 
 ## 6. Hash diff name and alias
 
-**Status:** Merged (Engine PR #238), migration `0024_satellite_and_stage_options`. Engine docs:
+**Status:** Released in 0.25.0 (Engine PR #238), migration `0024_satellite_and_stage_options`. Engine docs:
 domain model §7.1.
 
 | Field | Type | Default | Notes |
@@ -483,7 +487,7 @@ domain model §7.1.
 
 ## 7. Stage options and missing columns
 
-**Status:** Merged (Engine PR #238), migration `0024_satellite_and_stage_options`. Engine docs:
+**Status:** Released in 0.25.0 (Engine PR #238), migration `0024_satellite_and_stage_options`. Engine docs:
 domain model §3.1–3.3, project schema.
 
 | Field | Type | Default | Notes |
@@ -506,7 +510,7 @@ domain model §3.1–3.3, project schema.
 
 ## 8. Derived columns that shadow a source column
 
-**Status:** Merged (Engine PR #238). Breaking change to derived columns.
+**Status:** Released in 0.25.0 (Engine PR #238). Breaking change to derived columns.
 
 - A derived column may take the name of a source column of its table (case-insensitive): it **shadows** it.
   datavault4dbt's stage replaces the source column with the derived value. Property
@@ -524,7 +528,7 @@ domain model §3.1–3.3, project schema.
 
 ## 9. Satellite v1 options
 
-**Status:** Merged (Engine PR #238), migration `0024_satellite_and_stage_options`. Engine docs:
+**Status:** Released in 0.25.0 (Engine PR #238), migration `0024_satellite_and_stage_options`. Engine docs:
 domain model §7.1.
 
 | Field | Type | Default | Notes |
@@ -544,7 +548,7 @@ domain model §7.1.
 
 ## 10. Hub, Link, PIT and snapshot control options; delivery method
 
-**Status:** Merged (Engine PR #238), migration `0025_hub_link_pit_snapshot_options`. Engine docs:
+**Status:** Released in 0.25.0 (Engine PR #238), migration `0025_hub_link_pit_snapshot_options`. Engine docs:
 domain model §3.1–3.2 (delivery method), §4.1, §4.3, §5.1, §8.1, §8.3, §9.1; project schema.
 
 ### New fields
@@ -615,7 +619,7 @@ output attributes); show broken references.
 
 ## 12. Layer folders renumbered
 
-**Status:** Merged (Engine PR #238). Breaking change.
+**Status:** Released in 0.25.0 (Engine PR #238). Breaking change.
 
 Generated dbt projects number their layer folders in tens, leaving room for layers in between:
 
@@ -641,7 +645,7 @@ Generated dbt projects number their layer folders in tens, leaving room for laye
 
 ## 13. JSON export and import of the new settings; snapshot controls
 
-**Status:** Merged (Engine PR #238). Engine docs: JSON import ("Options and settings", "Model
+**Status:** Released in 0.25.0 (Engine PR #238). Engine docs: JSON import ("Options and settings", "Model
 settings", "Snapshot controls").
 
 A JSON export now restores everything items 5–10 added, and its snapshot controls. Exporting a project and
@@ -711,7 +715,7 @@ changes nothing.
 
 ## 14. Links select their dependent child keys
 
-**Status:** Merged (Engine PR #238). Spec D23. Changes generated output.
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D23. Changes generated output.
 
 datavault4dbt has no dependent child key concept: a link lists such keys in `foreign_hashkeys` after the hub
 hash keys, as plain columns, and the link hash key hashes them. TurboVault hashed a link's dependent child keys
@@ -737,7 +741,7 @@ into the link hash key but didn't select them, so the link table lacked the colu
 
 ## 15. Snapshot control logic as datavault4dbt reads it
 
-**Status:** Merged (Engine PR #238). Spec D24. Changes generated output; fixes snapshot controls that
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D24. Changes generated output; fixes snapshot controls that
 datavault4dbt partly ignored.
 
 datavault4dbt's `control_snap_v1` reads `log_logic` intervals: `daily`, `weekly`, `monthly`, `yearly` (computed
@@ -767,7 +771,7 @@ control without a daily rule produced an invalid model.
 
 ## 16. An imported dbt_project.yml comes back
 
-**Status:** Merged (Engine PR #238). Spec D20, D25. The import reports the settings in
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D20, D25. The import reports the settings in
 `ImportReport.project_settings` (item 4); the CLI writes them into `config.yml` on request.
 
 A project imported from a dbt project keeps that project's `dbt_project.yml`, and generation writes it back, so
@@ -799,7 +803,7 @@ the generated file matches the original in content (comments and formatting asid
 
 ## 17. Default tags setting
 
-**Status:** Merged (Engine PR #238). Spec D26.
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D26.
 
 - **New project setting `add_default_tags`** (runtime config, `config.yml` `configuration.add_default_tags`),
   default `true`: generated models carry TurboVault's default tags (`hub`, `raw_vault`, the group, ...). Off:
@@ -817,7 +821,7 @@ the generated file matches the original in content (comments and formatting asid
 
 ## 18. Folder structure; model folders setting; layers without schema
 
-**Status:** Merged (Engine PR #238). Spec D27. The defaults generate exactly the files they did.
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D27. The defaults generate exactly the files they did.
 
 ### Folder patterns (new project setting)
 
@@ -868,7 +872,7 @@ the generated file matches the original in content (comments and formatting asid
 
 ## 19. Project settings a dbt project suggests; packages
 
-**Status:** Merged (Engine PR #238). Spec D22, D28 (§8, §8.1). Replaces the first shape of
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D22, D28 (§8, §8.1). Replaces the first shape of
 `ProjectSettings` on this branch (`naming`, `dbt_project_name`, ... fields): never released.
 
 A dbt import infers the settings most of the project's models follow and copies the dbt project's own files. It
@@ -933,7 +937,7 @@ differs from the settings it was given.
 
 ## 20. Round trip: what a dbt import reads back; generation fixes
 
-**Status:** Merged (Engine PR #238). Spec §12 (Phase 4c). A TurboVault project, generated, parsed by
+**Status:** Released in 0.25.0 (Engine PR #238). Spec §12 (Phase 4c). A TurboVault project, generated, parsed by
 dbt and imported, generates the same files again.
 
 ### What a dbt import does differently now
@@ -984,7 +988,7 @@ dbt and imported, generates the same files again.
 
 ## 21. Generating into an existing dbt project
 
-**Status:** Merged (Engine PR #238). Spec D17, §9.7.
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D17, §9.7.
 
 Generating into an empty folder writes a complete dbt project, as before; Studio's generation into a temporary
 folder for a ZIP download is unchanged. Generating into a folder that holds a dbt project whose
@@ -1033,7 +1037,7 @@ project's models (pre-stages).
 
 ## 22. Output attributes of #235, consolidated
 
-**Status:** Merged (Engine PR #238). Spec D29. Relevant if Studio code was written against #235 (merged
+**Status:** Released in 0.25.0 (Engine PR #238). Spec D29. Relevant if Studio code was written against #235 (merged
 to `main`, unreleased).
 
 #235 and this branch both implemented issue #442 (per-model output attributes). `main` has #235; this branch
@@ -1062,7 +1066,7 @@ keeps the design the dbt import builds on and takes over #235's format and safet
 
 ## 23. Projects in the admin's dropdowns
 
-**Status:** Merged (Engine PR #238). Django admin only; no data model, generation or API change.
+**Status:** Released in 0.25.0 (Engine PR #238). Django admin only; no data model, generation or API change.
 
 A workspace holds several projects, and their columns and entities often share names (two projects importing
 the same source). Before, the admin's dropdowns listed every project's items with identical labels, so a Hub
@@ -1089,7 +1093,7 @@ another); the admin now makes it hard to create one by accident.
 
 ## 24. Progress details
 
-**Status:** Merged (Engine PR #240). No data model change.
+**Status:** Released in 0.25.0 (Engine PR #240). No data model change.
 
 `ProgressEvent` (generation and import) has a new field `detail`: small JSON values that say what a stage did.
 
@@ -1111,7 +1115,7 @@ another); the admin now makes it hard to create one by accident.
 
 ## 25. Workbook prejoins and effectivity
 
-**Status:** Merged (Engine PR #241). **Breaking change** for re-imports (below).
+**Status:** Released in 0.25.0 (Engine PR #241). **Breaking change** for re-imports (below).
 
 Excel and SQLite imports take what the link, effectivity satellite and PIT sheets say, and report what they
 can't use:
@@ -1133,7 +1137,7 @@ can't use:
 
 ## 26. Links without hubs; tables prejoined more than one way
 
-**Status:** Merged (Engine PR #242).
+**Status:** Released in 0.25.0 (Engine PR #242).
 
 - A **non-historized Link may connect no Hub**: its hash key is hashed from its dependent child keys alone. A
   standard Link with one Hub is allowed, with the warning `validate.link.too_few_hubs`. New error
@@ -1156,7 +1160,7 @@ can't use:
 
 ## 27. Previews of an entity's or a project's models and project files
 
-**Status:** Merged (PR #244). Module `engine.services.generation.preview`, exported from
+**Status:** Released in 0.25.0 (PR #244). Module `engine.services.generation.preview`, exported from
 `engine.services.generation`.
 
 Rendered in memory by the stages of a real generation (build, plan, render): nothing is written and no
@@ -1191,7 +1195,7 @@ admin's "Generated dbt models" view).
 
 ## 28. What only the dbt output applies
 
-**Status:** Merged (PR #244). Module `engine.services.generation.frameworks`.
+**Status:** Released in 0.25.0 (PR #244). Module `engine.services.generation.frameworks`.
 
 Most settings added for the dbt import are datavault4dbt parameters or dbt concepts the SQLMesh output has no
 counterpart for. The module lists them:
@@ -1221,7 +1225,7 @@ dropped them silently.
 
 ## 29. Every setting a dbt project tells, also the ones that match
 
-**Status:** In review (PR #245). `engine.services.imports.types.ProjectSettings` and `SettingSuggestion`.
+**Status:** Released in 0.25.0 (PR #245). `engine.services.imports.types.ProjectSettings` and `SettingSuggestion`.
 
 `ProjectSettings.suggestions` lists only what differs from the project's settings (item 19), so a review of the
 dbt project's conventions couldn't show the ones the project already follows. Now:
@@ -1243,3 +1247,222 @@ dbt project's conventions couldn't show the ones the project already follows. No
 - The import review lists `found`: each setting with the value found, "n of m follow it" or the source file,
   the project's `current` value, and whether it already matches (`key not in suggestions`). Applying the
   accepted ones is unchanged (`EngineRuntimeConfig.with_settings`).
+
+---
+
+## 30. dbt import feedback: YAML with tabs, column types, tests, shared pre-stages
+
+**Status:** In review. Changes generated output (tests, `data_type`); migration
+`0029_refresh_templates_tests_switch`. Fixes from the first users of the dbt import.
+
+### YAML read as dbt reads it
+
+The import read YAML with PyYAML's pure-Python loader. dbt uses libyaml's (`CSafeLoader`), which accepts tabs at
+the ends of lines, between a key and its value and before a comment. A project dbt parsed failed here: a model
+with `dbt.model_render_failed` or `dbt.value_invalid` ("found character '\t' that cannot start any token"), an
+unreadable `dbt_project.yml` or package file with an aborted import. The `yaml_metadata` blocks, `fromyaml`,
+`dbt_project.yml` and the package files are now read with dbt's loader (`engine.services.imports.dbt.yaml_loading`).
+
+**Studio:** nothing; such projects import now.
+
+### No empty `data_type`
+
+A source column without a type (a dbt project imported without its catalog) was written as `data_type: ""` in
+the sources file. It now gets no `data_type`.
+
+**Studio:** nothing.
+
+### The tests setting works
+
+`generate_tests` (config `output.generate_tests`, runtime config, Studio's workspace and project setting and
+generation wizard) existed, but the templates ignored it: every model's YAML had its tests.
+
+- Generation passes it to every model template as `generate_tests`. The bundled YAML templates write each
+  `data_tests:` block inside `[% if generate_tests %]`. Anyone else rendering a template (a preview) gets `True`,
+  an environment global.
+- A Satellite's v1 view has no tests of its own any more, whatever the setting: it repeats its v0 table, whose
+  tests cover the same rows.
+- Migration `0029` refreshes unedited workspace copies of 0.25.0's model YAML templates. Edited copies and
+  custom templates keep writing their tests until they use the variable.
+
+**Studio:**
+- The setting needs no change; its help text can say that it removes every test from the models' YAML.
+- Add `generate_tests` to the template variables Studio documents (`export_model_template_context`), and
+  tell users who stored their own YAML templates that those keep their tests until they use it.
+
+### Several stages on one pre-stage
+
+TurboVault has one stage per source table, so a second stage on a pre-stage model is a second pre-stage
+table whose stored pre-stage name is that model. The dbt import already created such tables (spec §7.2); the
+Engine then refused them:
+
+- `validate.model.duplicate_name` no longer counts pre-stages sharing exactly one name. A pre-stage named like
+  a generated model (or names differing only in case) is still an error.
+- `ModelOutput.clean()` lets a `prestage` row share its name with other `prestage` rows. Any other kind with
+  that name still clashes, both ways.
+- `render.prestage.maintained_in_dbt` and `render.sqlmesh.unsupported.prestage` come once per model; the
+  first names every stage reading it ("stages 'a' and 'b' read it with ref()").
+
+**Studio:** an action that adds another stage on a pre-stage: a new pre-stage table (its own physical name, unique
+in its source system) with the columns the stage reads, and a `ModelOutput(kind="prestage", model_name=<the
+model>)`, validated with `full_clean()`.
+
+---
+
+## 31. Business Vault left out; groups below kind folders; source systems by name
+
+**Status:** In review. Spec D31–D33. **Breaking change** (source systems), so a minor release: Studio's pin
+`>=0.25.0,<0.26.0` has to move. Migration `0030_source_systems_unique_by_name`.
+
+### The Business Vault is left out (D31)
+
+A Business Vault builds business Hubs, Links and Satellites with the Raw Vault's datavault4dbt macros, so the
+dbt import took them for Raw Vault entities. Models in a folder named like a Business Vault (`business_vault`,
+`businessvault`, `business_data_vault`, `bv`, `bdv`, anything ending in `_business_vault`, after a leading
+number such as `40_`) are now left out, except what TurboVault models there itself: PITs, reference tables and
+snapshot controls. A model there that can't be read keeps its error.
+
+`DbtSource` has two new fields:
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `import_business_vault` | `False` | Import the Business Vault's Hubs, Links and Satellites too |
+| `exclude_folders` | `[]` | Folders of the dbt project whose models aren't imported (not even read), relative to the project, e.g. `models/marts` |
+
+New issue code `dbt.models_left_out` (info, parse stage): one per folder, with the count per macro, located at
+the folder (`IssueLocation.file`). It replaces a `dbt.model_not_mapped` note per model of those folders.
+
+**Studio:**
+- On the dbt import's files step: a switch "Import the Business Vault's Hubs, Links and Satellites" (off) and a
+  list of folders to leave out; pass both into `DbtSource`.
+- Copy and Troubleshooting for `dbt.models_left_out`.
+
+### Groups below kind folders (D32)
+
+A project laid out as `models/raw_vault/hubs/customer/`, `models/raw_vault/satellites/customer/` got no groups.
+An entity's subject folder is now the first folder below the one all Hubs, Links and Satellites share that
+isn't named after a kind of model. The folder patterns follow per kind
+(`folders.hub = models/raw_vault/hubs/[[ group ]]`), so the models store no folder of their own once the
+suggestions are applied.
+
+**Studio:** nothing; such projects get groups and per-kind folder suggestions (`folders.hub`, `folders.link`,
+`folders.satellite`, ...), which Studio's settings step already shows.
+
+### Source systems are identified by their name (D33)
+
+TurboVault had one source system per schema (unique project, schema and database). A dbt project often reads
+several systems from one schema, one dbt source each, and the import merged them.
+
+- `SourceSystem` is unique by its name in the project (constraint `source_system_name_per_project`). Several
+  systems may share a schema. Migration `0030` first renames names that weren't unique, keeping the oldest:
+  `<name> (<schema>)`, numbered if that is taken.
+- Every import matches the project's systems by name. A name the project doesn't have is the project's system in
+  its schema when that is unambiguous (one system there not matched by another name of the file, one new name
+  for it): a rename, as before. Otherwise it is a new system. Source tables are matched within their system.
+- The dbt import makes a system per dbt source. The warning that two dbt sources read one schema is gone.
+- A workbook (Excel, SQLite) that gives one system name two schemas gets two systems: the second schema's is
+  named `<name> (<schema>)`, with an `entity.duplicate_name` warning. Before, a name and schema pair was one
+  system.
+- Generation writes a dbt source per system; two in one schema are two `sources:` entries with the same
+  `schema`. Two names giving the same dbt source name are still `NAM_008` (error).
+
+**Studio:**
+- `create_source_system` (and any update or rename) refuses a duplicate **name**, not a second system in a schema
+  (today: `duplicate_source_system` on `schema_name`). Move the error to the `name` field.
+- Check where else Studio identifies a system by its schema (for example the connectors' handoff) and use the
+  name or the id instead.
+- Tell users: a project upgraded with migration `0030` may have systems renamed to `<name> (<schema>)` where two
+  had one name.
+
+---
+
+## 32. Link Hubs by relationships tests; Data Vault models without datavault4dbt; dispatch
+
+**Status:** In review. Spec D34–D36. Ships with item 31 (minor release).
+
+### A link's Hubs by its relationships tests (D34)
+
+A link's foreign hash key that matches no Hub's hash key, or several, takes the Hub the link's `relationships`
+test on that column names (`to: ref('customer_h')`). With such a test nothing is guessed. Before, a key naming
+no Hub could be taken for the one Hub the link already references, which made a link to two Hubs a self-link.
+A tested model that isn't an imported Hub still leaves the link out (`dbt.link_hub_ambiguous`). The message now
+says why: in a left-out folder, no datavault4dbt hub macro, another macro, a skipped Hub, or a model of another
+project.
+
+**Studio:** nothing.
+
+### Data Vault models built without datavault4dbt (D35)
+
+A model without a Data Vault call that sits among the Data Vault gets the warning `dbt.entity_not_datavault4dbt`
+instead of the info `dbt.model_not_mapped`. "Among the Data Vault" means in a folder with Hubs, Links,
+Satellites, PITs or reference tables built with datavault4dbt, or read by one (ref() or a relationships test).
+It isn't imported and stays in the dbt project.
+
+**Studio:** copy and Troubleshooting for `dbt.entity_not_datavault4dbt`; in the import review, group it with the
+warnings.
+
+### dispatch for datavault4dbt (D36)
+
+dbt (1.12, checked) searches the root project before an installed package's namespace when `dbt_project.yml`
+has no `dispatch` for it. So a dbt project's own versions of datavault4dbt's macros (`default__hub` in
+`macros/`) apply when TurboVault generates into that dbt project. A package of the team's own needs a
+`dispatch:`.
+
+- New project setting `datavault4dbt_dispatch` (runtime config field; `config.yml` `dbt_project:`): a list of
+  packages dbt searches for datavault4dbt's macros before datavault4dbt. Set, the generated `dbt_project.yml`
+  gets `dispatch: [{macro_namespace: datavault4dbt, search_order: [..., datavault4dbt]}]`. That replaces a
+  dispatch for datavault4dbt in `dbt_project_settings` and keeps other namespaces'. Empty (default): nothing is
+  written. dbt only (`frameworks.DBT_ONLY_SETTINGS`).
+- The dbt import suggests it from the project's dispatch for datavault4dbt (the packages before datavault4dbt in
+  its `search_order`). That dispatch entry leaves the suggested `dbt_project_settings`.
+- New issue code `dbt.macros_overridden` (info): the project's own versions of datavault4dbt's macros, with their
+  files.
+
+**Studio:**
+- A project setting (and workspace default, if Studio inherits dbt settings) "Packages searched before
+  datavault4dbt": a list of package names. Pass it to the runtime config, mark it dbt-only, offer it in the dbt
+  import's settings step, and keep it in the dbt project files preview.
+- Copy for `dbt.macros_overridden`.
+
+---
+
+## 33. Generating into an existing dbt project: issue #248
+
+**Status:** In review. Follow-ups Studio found while building its delivery into an existing dbt project (Studio
+ADR 0047), Engine issue #248.
+
+### Record entries outside the output folder
+
+`remove_stale_files` deleted every recorded file this run didn't write when its checksum matched, without
+checking that the path stays inside the output folder. The record (`.turbovault/generated.json`) is a committed
+file of the dbt project, so anyone committing to it could make a generation delete a file elsewhere. An entry
+that is absolute or leads outside the folder (`..`, a symbolic link) is now ignored and reported: new warning
+`write.record_entry_ignored`. It is never read or deleted, and leaves the record.
+
+### Runs of part of the model
+
+With an `entity_selection`, every recorded file the run didn't select was reported as stale. Worse, an
+unselected file changed since TurboVault wrote it left the record. Such a run now reports no stale files and keeps
+the record entries of the files it didn't write as they are.
+
+### File paths on write issues
+
+New field `IssueLocation.paths` (generation issues): the files of the output folder an issue is about, relative to
+it, POSIX. Set on `write.stale_file`, `write.stale_file_changed`, `write.stale_file_removed`,
+`write.files_replaced` (all the files), `write.sources_kept` (the replaced file, then the file keeping the
+tables), `write.model_defined_twice` / `write.source_defined_twice` (TurboVault's file, then the project's),
+`write.path_collision`, `write.path_outside_output`, `write.io_error` and `write.record_entry_ignored` (the
+record).
+
+### Faster on large dbt projects
+
+The check for models and sources defined twice walks the model paths once and parses a project's YAML file only
+when a `name:` in it is one TurboVault wrote, with libyaml's loader. On a project of 3,000 models and 1,500
+YAML files it took 0.3 s instead of 2.8 s. `DbtTarget.resources()` lists file names only (and reads snapshot
+files), so it stays as it is.
+
+**Studio:**
+- Read the files from `issue.location.paths` instead of the messages or the record.
+- Drop the workarounds: ignoring record paths outside the folder, and reporting no stale files on selection runs.
+  The Engine does both now.
+

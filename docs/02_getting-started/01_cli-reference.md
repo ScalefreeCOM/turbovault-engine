@@ -310,6 +310,8 @@ neither.
 | `--dbt-parse` | | dbt: run `dbt parse` first when the project folder has no manifest | `false` |
 | `--no-descriptions` | | dbt: don't import descriptions | `false` |
 | `--no-tags` | | dbt: don't import the models' tags | `false` |
+| `--import-business-vault` | | dbt: also import the Hubs, Links and Satellites of Business Vault folders (`business_vault`, `bv`, `bdv`, ...), which are left out otherwise | `false` |
+| `--exclude-folder` | | dbt: a folder of the dbt project whose models aren't imported, e.g. `models/marts` (repeatable) | |
 | `--apply-settings` / `--keep-settings` | | dbt: before importing, write the settings the dbt project suggests into the project's `config.yml`, or keep the project's. A dry run finds them first: what most of its models follow (naming patterns, layer schemas and materializations, folder patterns, default record source and load date, stage options, delivery method, default tags) and its `dbt_project.yml` (name, profile, vars, `models:` block, other settings) and packages. The rest of `config.yml` is kept. With them applied, the models store only what differs from them | ask (keep when not interactive) |
 | `--project NAME` | `-p` | Target project name (must exist) | prompted |
 | `--mode STR` | | Conflict strategy: `merge`, `replace-all`, or `update-only` | `merge` |
@@ -493,7 +495,10 @@ before TurboVault kept a record is handled like this:
   runs keep the files without asking. It also reports the
 files TurboVault generated before and no longer generates (e.g. after renaming
 an entity). They are deleted only with `--remove-stale-files`, and only while
-unchanged since TurboVault wrote them. Skip the source definitions with
+unchanged since TurboVault wrote them. A run of part of the model (`--only`,
+`--include-*`, `--exclude-*`) reports none and keeps them recorded. An entry
+of the record outside the folder is ignored and reported
+(`write.record_entry_ignored`), never deleted. Skip the source definitions with
 `output.export_sources: false` in config.yml.
 
 #### Generate with ZIP Archive

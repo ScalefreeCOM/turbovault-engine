@@ -857,17 +857,28 @@ class _Executor:
     # ----------------------------------------------------------- source system
     def _upsert_source_system(self, op: CreateOp | UpdateOp) -> None:
         d: DSourceSystem = op.payload
-        # Keyed like the table's unique constraint: a system is where it lives,
-        # and a new name for it is a rename.
+        # The project's system the planner matched (by name, or a rename in
+        # its schema), else a new one: names are unique, schemas aren't.
+        location: dict[str, Any] = {
+            "schema_name": d.schema_name,
+            "database_name": d.database_name or None,
+        }
+        if isinstance(op, UpdateOp):
+            # The name too: a rename in its schema
+            lookup: dict[str, Any] = {"pk": op.existing_pk}
+            location["name"] = d.name
+            current = SourceSystem.objects.filter(pk=op.existing_pk).first()
+            if current is not None and (current.database_name or None) == (
+                location["database_name"]
+            ):
+                del location["database_name"]  # "" and None alike: no database
+        else:
+            lookup = {"project": self.project, "name": d.name}
         obj, _ = self._upsert(
             SourceSystem,
-            lookup={
-                "project": self.project,
-                "schema_name": d.schema_name,
-                "database_name": d.database_name,
-            },
+            lookup=lookup,
             values={
-                "name": d.name,
+                **location,
                 **_only_supplied(
                     description=d.description,
                     record_source_value=d.record_source_value,

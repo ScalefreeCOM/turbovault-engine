@@ -1036,12 +1036,39 @@ def test_mapping_errors_stop_a_fail_fast_import(tmp_path, project):
 
 
 def test_models_without_a_data_vault_call_are_reported(tmp_path):
-    mart = model("customer_mart", "select * from {{ ref('customer_s_v1') }}")
+    mart = model(
+        "customer_mart",
+        "select * from {{ ref('customer_s_v1') }}",
+        folder="models/marts",
+    )
     domain, issues = map_manifest(shop(tmp_path, mart))
 
     (issue,) = [i for i in issues if i.code == "dbt.model_not_mapped"]
     assert issue.severity == "info"
     assert issue.location.node_id == "model.shop.customer_mart"
+    assert "dbt.entity_not_datavault4dbt" not in codes(issues)
+
+
+def test_data_vault_models_without_datavault4dbt_are_warned_about(tmp_path):
+    """Hand-written among the imported Hubs, or read by an imported entity."""
+    hand_written = model("product_h", "select 1 as hk_product_h")
+    party = model("party_h", "select 1 as hk_party", folder="models/legacy")
+    test = relationship("order_party_l", "hk_party", "party_h")
+
+    _domain, issues = map_manifest(_party_link(tmp_path, hand_written, party, test))
+
+    warned = {
+        i.location.node_id: i.message
+        for i in issues
+        if i.code == "dbt.entity_not_datavault4dbt"
+    }
+    assert set(warned) == {"model.shop.product_h", "model.shop.party_h"}
+    assert "sits among the Data Vault models in 'models/raw_vault'" in (
+        warned["model.shop.product_h"]
+    )
+    # Read by the link it leaves out
+    assert "is read by the link 'order_party_l'" in warned["model.shop.party_h"]
+    assert "dbt.model_not_mapped" not in codes(issues)
 
 
 def test_invert_pattern():
@@ -1808,3 +1835,210 @@ def test_without_default_tags_a_model_keeps_all_its_own_tags(tmp_path):
     assert domain.hubs["customer_h"].outputs["hub"].tags == ["hub", "pii"]
     # Nothing to store for a model without tags
     assert "hub" not in domain.hubs["order_h"].outputs
+
+
+# ---------------------------------------------------------------------------
+# The Business Vault and excluded folders
+# ---------------------------------------------------------------------------
+
+BUSINESS_HUB = model(
+    "customer_bh",
+    dv(
+        "hub",
+        """
+        hashkey: hk_customer_bh
+        business_keys: [customer_no]
+        source_models: stg__crm__customer
+        """,
+    ),
+    folder="models/40_business_vault/hubs",
+)
+BUSINESS_SAT = model(
+    "customer_bs_v0",
+    dv(
+        "sat_v0",
+        """
+        source_model: stg__crm__customer
+        parent_hashkey: hk_customer_h
+        src_hashdiff: hd_customer_bs
+        src_payload: [EMAIL]
+        """,
+    ),
+    folder="models/business_vault/customer",
+)
+BUSINESS_RULE = model("customer_rules", "select 1 as x", folder="models/bdv")
+
+
+def _map(path: Path, **options):
+    from engine.services.imports.dbt.parser import parse_dbt
+    from engine.services.imports.types import DbtSource
+
+    return parse_dbt(DbtSource(path=path, **options))
+
+
+def _left_out(issues) -> dict[str, str]:
+    return {
+        issue.location.file: issue.message
+        for issue in issues
+        if issue.code == "dbt.models_left_out"
+    }
+
+
+def test_the_business_vault_is_left_out(tmp_path):
+    """Business Hubs, Links and Satellites use the Raw Vault's macros; PITs,
+    reference tables and snapshot controls are TurboVault's own."""
+    path = shop(
+        tmp_path,
+        BUSINESS_HUB,
+        BUSINESS_SAT,
+        BUSINESS_RULE,
+        CONTROL_V0,
+        CONTROL_V1,
+        CUSTOMER_PIT,  # in models/business_vault
+    )
+
+    domain, issues = _map(path)
+
+    assert "customer_bh" not in domain.hubs
+    assert set(domain.satellites) == {"customer_s"}
+    assert "customer_pit" in domain.pits
+    left_out = _left_out(issues)
+    assert set(left_out) == {
+        "models/40_business_vault",
+        "models/bdv",
+        "models/business_vault",
+    }
+    assert left_out["models/40_business_vault"].startswith(
+        "1 model of the Business Vault folder 'models/40_business_vault' left out "
+        "(1 hub)"
+    )
+    assert "(1 sat_v0)" in left_out["models/business_vault"]
+    assert "(1 other)" in left_out["models/bdv"]
+    # One note per folder, not per model
+    noted = {
+        issue.location.node_id
+        for issue in issues
+        if issue.location and issue.location.node_id
+    }
+    assert not noted & {BUSINESS_HUB[0], BUSINESS_SAT[0], BUSINESS_RULE[0]}
+
+
+def test_the_business_vault_can_be_imported(tmp_path):
+    domain, issues = _map(shop(tmp_path, BUSINESS_HUB), import_business_vault=True)
+
+    assert "customer_bh" in domain.hubs
+    assert not _left_out(issues)
+
+
+def test_excluded_folders_are_not_read(tmp_path):
+    broken = model("sandbox_h", "{{ datavault4dbt.hub(", folder="models/Sandbox/wip")
+
+    domain, issues = _map(shop(tmp_path, broken), exclude_folders=["models/sandbox/"])
+
+    assert "sandbox_h" not in domain.hubs
+    assert _left_out(issues) == {
+        "models/sandbox": "1 model of the excluded folder 'models/sandbox' left "
+        "out: it stays in the dbt project"
+    }
+    assert not [i for i in issues if i.code == "dbt.model_render_failed"]
+
+
+# ---------------------------------------------------------------------------
+# A link's Hubs by its relationships tests
+# ---------------------------------------------------------------------------
+
+
+def relationship(model_name: str, column: str, to: str) -> tuple[str, dict[str, Any]]:
+    """A relationships test: ``model_name.column`` references ``to``."""
+    unique_id = f"test.{PROJECT}.relationships_{model_name}_{column}__{to}"
+    return unique_id, {
+        "resource_type": "test",
+        "package_name": PROJECT,
+        "name": f"relationships_{model_name}_{column}__{to}",
+        "column_name": column,
+        "attached_node": f"model.{PROJECT}.{model_name}",
+        "test_metadata": {
+            "name": "relationships",
+            "kwargs": {
+                "to": f"ref('{to}')",
+                "field": "hk",
+                "column_name": column,
+                "model": f"{{{{ get_where_subquery(ref('{model_name}')) }}}}",
+            },
+        },
+        "depends_on": {
+            "nodes": [f"model.{PROJECT}.{to}", f"model.{PROJECT}.{model_name}"]
+        },
+    }
+
+
+def _party_link(tmp_path: Path, *extra) -> Path:
+    """order_party_l's foreign hash key hk_party names no Hub."""
+    stage = model(
+        "stg__crm__orders",
+        STG_ORDERS[1]["raw_code"].replace(
+            "hashed_columns:\n",
+            "hashed_columns:\n    hk_party:\n        - CUSTOMER_ID\n",
+        ),
+        folder="models/staging",
+    )
+    link = model(
+        "order_party_l",
+        dv(
+            "link",
+            """
+            link_hashkey: hk_order_customer_l
+            foreign_hashkeys:
+                - hk_order_h
+                - hk_party
+            source_models: stg__crm__orders
+            """,
+        ),
+    )
+    return write_manifest(
+        tmp_path,
+        [STG_CUSTOMER, stage, CUSTOMER_H, ORDER_H, link, *extra],
+        [CUSTOMER, ORDERS],
+    )
+
+
+def _hubs_of(link) -> list[tuple[str, str]]:
+    return [
+        (r.hub_physical_name, r.hub_hashkey_alias_in_link) for r in link.hub_references
+    ]
+
+
+def test_without_a_test_a_key_naming_no_hub_is_guessed(tmp_path):
+    """The one Hub the link already references: taken for a self-link."""
+    domain, _ = map_manifest(_party_link(tmp_path))
+
+    assert _hubs_of(domain.links["order_party_l"]) == [
+        ("order_h", ""),
+        ("order_h", "hk_party"),
+    ]
+
+
+def test_a_relationships_test_names_the_hub(tmp_path):
+    test = relationship("order_party_l", "hk_party", "customer_h")
+
+    domain, issues = map_manifest(_party_link(tmp_path, test))
+
+    assert _hubs_of(domain.links["order_party_l"]) == [
+        ("order_h", ""),
+        ("customer_h", "hk_party"),
+    ]
+    assert "dbt.link_hub_ambiguous" not in codes(issues)
+
+
+def test_a_tested_model_that_isnt_a_hub_is_named(tmp_path):
+    party = model("party_h", "select 1 as hk_party")
+    test = relationship("order_party_l", "hk_party", "party_h")
+
+    domain, issues = map_manifest(_party_link(tmp_path, party, test))
+
+    assert "order_party_l" not in domain.links
+    (error,) = [i for i in issues if i.code == "dbt.link_hub_ambiguous"]
+    assert (
+        "references 'party_h' (relationships test), which isn't imported as a "
+        "Hub: it doesn't use datavault4dbt's hub macro; the link is left out"
+    ) in error.message

@@ -270,6 +270,10 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     passes each model's own in the render context, with its stored settings
     (see ``engine.services.generation.model_config``); anyone else rendering
     a template gets the defaults.
+
+    The global ``generate_tests`` tells YAML templates whether to write the
+    models' tests: generation passes the project's setting, anyone else
+    rendering a template gets tests.
     """
     environment = Environment(
         loader=loader,
@@ -299,6 +303,7 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     environment.filters["py_source_models"] = py_source_models_filter
     environment.globals["model_config"] = _default_model_config
     environment.globals["model_tags"] = _default_model_tags
+    environment.globals["generate_tests"] = True
     return environment
 
 

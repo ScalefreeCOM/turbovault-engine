@@ -9,8 +9,10 @@ models:
     columns:
       - name: [[ parent_hashkey ]]
         description: "Parent entity hash key"
+[% if generate_tests %]
         data_tests:
           - not_null
+[% endif %]
       - name: is_active
         description: "Effectivity flag indicating if the relationship is active"
       - name: ldts

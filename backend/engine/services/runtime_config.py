@@ -102,6 +102,9 @@ class EngineRuntimeConfig:
     # The dbt project's packages (packages.yml's list, spec D28), written into
     # the generated packages.yml with datavault4dbt. Empty: TurboVault's own.
     dbt_packages: list[dict[str, Any]] = field(default_factory=list, hash=False)
+    # The packages dbt searches for datavault4dbt's macros before
+    # datavault4dbt (dbt_project.yml's dispatch:); empty: none written
+    datavault4dbt_dispatch: list[str] = field(default_factory=list, hash=False)
 
     # dbt profile referenced by `profile:` in dbt_project.yml.
     profile_name: str = "default"
@@ -237,6 +240,11 @@ class EngineRuntimeConfig:
             ),
             dbt_packages=(
                 [dict(package) for package in config.dbt_project.packages]
+                if config.dbt_project
+                else []
+            ),
+            datavault4dbt_dispatch=(
+                list(config.dbt_project.datavault4dbt_dispatch)
                 if config.dbt_project
                 else []
             ),

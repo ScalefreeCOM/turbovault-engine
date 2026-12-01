@@ -132,6 +132,40 @@ def _materialized(node: Mapping[str, Any]) -> str | None:
     return str(value) if value else None
 
 
+def _datavault4dbt_dispatch(original: Mapping[str, Any]) -> list[str] | None:
+    """The packages a dbt_project.yml's dispatch searches for datavault4dbt's
+    macros before datavault4dbt, or None without a dispatch for it."""
+    for entry in original.get("dispatch") or []:
+        if (
+            isinstance(entry, Mapping)
+            and entry.get("macro_namespace") == "datavault4dbt"
+        ):
+            order = [str(package) for package in entry.get("search_order") or []]
+            if "datavault4dbt" in order:
+                order = order[: order.index("datavault4dbt")]
+            return order
+    return None
+
+
+def _without_datavault4dbt_dispatch(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """dbt_project.yml settings without the dispatch for datavault4dbt, which
+    the setting datavault4dbt_dispatch carries."""
+    result = dict(settings)
+    entries = [
+        entry
+        for entry in result.get("dispatch") or []
+        if not (
+            isinstance(entry, Mapping)
+            and entry.get("macro_namespace") == "datavault4dbt"
+        )
+    ]
+    if entries:
+        result["dispatch"] = entries
+    else:
+        result.pop("dispatch", None)
+    return result
+
+
 def _business_vault_folder(pit_pattern: str, samples: list[FolderSample]) -> str:
     """The business vault's layer folder for PITs placed by ``pit_pattern``:
     the folder all of them are in, above a folder of PITs only
@@ -783,10 +817,8 @@ class ProjectSettingsMapping:
         for node in self.artifacts.sources.values():
             if node.get("package_name") not in (None, self.artifacts.project_name):
                 continue
-            schema, database = self._location(node)
-            system = self._systems_by_location.get(
-                (schema.lower(), database.lower() if database else None)
-            )
+            name = self._source_spelling(node) or str(node.get("source_name") or "")
+            system = self._system_named(name) if name else None
             path = str(node.get("original_file_path") or "")
             if system is None or not path:
                 continue
@@ -803,8 +835,17 @@ class ProjectSettingsMapping:
         """dbt_project.yml (name, profile, vars, models: block, other settings)
         and the packages, copied (D25, D28)."""
         original = self.artifacts.dbt_project or {}
+        self._report_overrides()
         if original:
             source = "dbt_project.yml"
+            order = _datavault4dbt_dispatch(original)
+            if order is not None:
+                self._suggest(
+                    "datavault4dbt_dispatch",
+                    order,
+                    list(self.config.datavault4dbt_dispatch),
+                    source=source,
+                )
             if original.get("name"):
                 self._suggest(
                     "dbt_project_name",
@@ -851,7 +892,7 @@ class ProjectSettingsMapping:
                     == project_yml.without_layers(current_models, layers),
                 )
             other = project_yml.without_defaults(
-                self._other_project_settings(original),
+                _without_datavault4dbt_dispatch(self._other_project_settings(original)),
                 own_model_paths=folders.model_paths(),
             )
             if other:
@@ -871,6 +912,51 @@ class ProjectSettingsMapping:
                 or [dict(project_yml.DATAVAULT4DBT_PACKAGE)],
                 source="package files",
             )
+
+    def _report_overrides(self) -> None:
+        """The project's own versions of datavault4dbt's macros, if any."""
+        macros = self.artifacts.manifest.get("macros") or {}
+        root = self.artifacts.project_name
+        package = {
+            str(node.get("name"))
+            for node in macros.values()
+            if node.get("package_name") == "datavault4dbt"
+        }
+        # Macros datavault4dbt dispatches: default__hub -> hub
+        dispatched = {name.split("__", 1)[1] for name in package if "__" in name}
+        overrides = sorted(
+            (str(node.get("name")), str(node.get("original_file_path") or ""))
+            for node in macros.values()
+            if node.get("package_name") == root
+            and (
+                str(node.get("name")) in package
+                or (
+                    "__" in str(node.get("name"))
+                    and str(node.get("name")).split("__", 1)[1] in dispatched
+                )
+            )
+        )
+        if not overrides:
+            return
+        listed = ", ".join(
+            f"{name} ({path})" if path else name for name, path in overrides[:10]
+        )
+        if len(overrides) > 10:
+            listed += f" and {len(overrides) - 10} more"
+        self._issue(
+            None,
+            "info",
+            Code.DBT_MACROS_OVERRIDDEN,
+            f"The dbt project has its own versions of datavault4dbt's macros: "
+            f"{listed}. dbt uses them for the generated models too when they are "
+            "generated into this dbt project: it searches the project before "
+            "datavault4dbt, unless dbt_project.yml's dispatch says otherwise "
+            "(setting datavault4dbt_dispatch)",
+            suggestion=(
+                "Generate into this dbt project, or copy its macros into the "
+                "dbt project you generate into."
+            ),
+        )
 
     def _has_prestages(self) -> bool:
         return any(

@@ -20,12 +20,14 @@ loop:
 - Its `manifest.json`, schema v12 (dbt Core 1.8 or later, dbt Cloud, dbt Fusion). `dbt parse` writes it to
   `target/manifest.json` without connecting to the warehouse.
 - Optionally, its `catalog.json` (`dbt docs generate`, which queries the warehouse). It gives the column data
-  types; without it they come from the YAML properties only.
+  types; without it they come from the YAML properties only, and a column without a type gets no
+  `data_type` in the generated sources file.
 - Optionally, `dbt_project.yml` and the package files (`packages.yml`, `dependencies.yml`,
   `package-lock.yml`). In the project folder the import finds them itself.
 
 TurboVault only reads these files. It never runs your models, never connects to the warehouse, and never
-reads `profiles.yml`.
+reads `profiles.yml`. It reads YAML (the `yaml_metadata` blocks, `dbt_project.yml`, the package files) as
+dbt does, so tabs at the ends of lines or between a key and its value are fine.
 
 ## 1. Create a project
 
@@ -66,18 +68,26 @@ The dry run imports everything and rolls it back. The CLI shows:
 
 | In the dbt project | In TurboVault |
 |--------------------|---------------|
+| dbt source | A source system per dbt source, also when several read one schema |
 | Stage reading a dbt source | That source table, with the stage's record source, load date, derived columns, prejoins and options. Entries of `prejoined_columns` with the same join are one prejoin; a table prejoined on other columns too is a second one |
-| Stage reading a model, seed, dbt snapshot or another package's model | A **pre-stage**: a source table whose model stays in the dbt project |
-| `hub`, `ref_hub`, `link`, `nh_link` | Hubs and Links, with their columns mapped to the stage's columns |
+| Stage reading a model, seed, dbt snapshot or another package's model | A **pre-stage**: a source table whose model stays in the dbt project. Several stages reading one model get a pre-stage each, all naming that model |
+| `hub`, `ref_hub`, `link`, `nh_link` | Hubs and Links, with their columns mapped to the stage's columns. A link's foreign hash key finds its Hub by the Hub's hash key, else by the link's `relationships` test on that column |
 | `sat_v0`, `ma_sat_v0`, `nh_sat`, `ref_sat_v0` and their v1 views | Satellites |
 | `eff_sat_v0`, `rec_track_sat` | Options of their Hub or Link: one of each per Hub or Link (a second one is reported) |
 | `control_snap_v0` / `_v1`, `pit`, `ref_table` | Snapshot controls, PITs, reference tables. A PIT that reads an effectivity or record-tracking satellite is imported without it, with a warning |
-| Group tags or subject folders (`models/rdv/<subject>/`) | Groups |
+| Group tags or subject folders (`models/rdv/<subject>/`, also below kind folders: `models/rdv/hubs/<subject>/`) | Groups |
 | Model names, folders, schemas, materializations, tags and further `config()` keys | The model's settings, where they differ from what TurboVault generates |
 
 Not imported, and reported:
 
-- models without a Data Vault macro (marts, business logic);
+- the **Business Vault**: models in a folder named like one (`business_vault`, `bv`, `bdv`,
+  `40_business_vault`, ...). Its business Hubs, Links and Satellites use the Raw Vault's macros, but
+  TurboVault models the Raw Vault. PITs, reference tables and snapshot controls there are imported.
+  One note per folder (`dbt.models_left_out`). To import them anyway: `--import-business-vault`;
+- folders you exclude with `--exclude-folder models/marts` (repeatable): their models aren't even read;
+- models without a Data Vault macro (marts, business logic). One that sits among the Data Vault (in a
+  folder with Hubs, Links or Satellites, or read by one) is a warning (`dbt.entity_not_datavault4dbt`):
+  a hand-written Hub isn't imported, and links to it are left out;
 - datavault4dbt macros or parameters TurboVault doesn't support;
 - tests, analyses and exposures.
 
@@ -92,7 +102,9 @@ follow:
 - the tables' default record source and load date, stage options, the delivery method;
 - whether to add TurboVault's default tags.
 
-It also suggests copying the dbt project's `dbt_project.yml` and packages. The CLI shows each suggestion with
+It also suggests copying the dbt project's `dbt_project.yml` and packages, and its `dispatch` for datavault4dbt
+as the setting `datavault4dbt_dispatch`. The dbt project's own versions of datavault4dbt's macros
+(`dbt.macros_overridden`) apply when you generate into it. The CLI shows each suggestion with
 how many models follow it.
 
 Nothing is applied by itself. Applied, the suggestions make new entities follow the dbt project's style, and

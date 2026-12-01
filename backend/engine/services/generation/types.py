@@ -58,10 +58,11 @@ class EntityRef(BaseModel):
 
 
 class IssueLocation(BaseModel):
-    """Where in the *stored metadata* an issue lives.
+    """Where an issue lives: in the *stored metadata*, or in the output folder.
 
-    The generation pipeline reads from the Django ORM, not a source file,
-    so locations are entity- and field-scoped. There is no sheet/row/column.
+    The generation pipeline reads from the Django ORM, not a source file, so
+    most locations are entity- and field-scoped (no sheet/row/column). The
+    write stage's issues name files instead (``paths``).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -69,6 +70,9 @@ class IssueLocation(BaseModel):
     entity_type: str | None = None
     entity_name: str | None = None
     field: str | None = None
+    # Files of the output folder the issue is about, relative to it (POSIX).
+    # A model or source defined twice: TurboVault's file, then the project's.
+    paths: list[str] | None = None
 
 
 class Issue(BaseModel):

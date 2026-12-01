@@ -9,14 +9,18 @@ models:
     columns:
       - name: [[ hashkey.hashkey_name ]]
         description: "Link hash key"
+[% if generate_tests %]
         data_tests:
           - unique
           - not_null
+[% endif %]
 [% for fk in foreign_hashkeys %]
       - name: [[ fk | yaml_scalar ]]
         description: "Foreign key to hub"
+[% if generate_tests %]
         data_tests:
           - not_null
+[% endif %]
 [% endfor %]
 [% for dck in dependent_child_keys %]
       - name: [[ dck ]]

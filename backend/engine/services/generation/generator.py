@@ -233,6 +233,7 @@ class DbtProjectGenerator:
         self.template_resolver = template_resolver or TemplateResolver()
         self.folder_config = self.config.folder_config
         self._has_prestages = False
+        self._generate_tests = True
         # The source system of each Hub and Link, by (type, name): what
         # [[ source_system ]] stands for in their folders and their
         # satellites', PITs' and reference tables'
@@ -322,6 +323,8 @@ class DbtProjectGenerator:
             return self.report
 
         self._has_prestages = bool(project_export.prestages)
+        # The project's "generate tests" setting, for the models' YAML
+        self._generate_tests = project_export.generate_tests
         self._entity_systems = _entity_source_systems(project_export)
         try:
             # 1. Create folder structure
@@ -633,7 +636,11 @@ class DbtProjectGenerator:
         """
         if error := _file_name_error(model_name):
             raise ValueError(error)
-        context = {**context, **model_config.context()}
+        context = {
+            **context,
+            **model_config.context(),
+            "generate_tests": self._generate_tests,
+        }
         sql_content = yaml_content = None
         if sql_template is not None:
             sql_content = sql_template.render(**{**context, **(sql_context or {})})
@@ -1012,22 +1019,31 @@ class DbtProjectGenerator:
         dbt project and its developers. The generated stage reads it with
         ``ref()``, which only resolves inside the dbt project that has it.
         """
-        stage_of = {
-            stage.prestage_model: stage.stage_name
-            for stage in project_export.stages
-            if stage.prestage_model
-        }
+        stages_of: dict[str, list[str]] = {}
+        for stage in project_export.stages:
+            if stage.prestage_model:
+                stages_of.setdefault(stage.prestage_model, []).append(stage.stage_name)
         existing = self.config.existing_resources
-        for prestage in project_export.prestages:
-            if existing is not None and prestage.model_name in existing:
+        # One warning per model: several stages may read one pre-stage model
+        models = dict.fromkeys(
+            prestage.model_name for prestage in project_export.prestages
+        )
+        for model_name in models:
+            if existing is not None and model_name in existing:
                 continue  # generated into the dbt project that has it
-            stage = stage_of.get(prestage.model_name)
-            reader = f"stage '{stage}' reads" if stage else "its stage reads"
+            stages = stages_of.get(model_name, [])
+            if len(stages) > 1:
+                named = ", ".join(f"'{stage}'" for stage in stages[:-1])
+                reader = f"stages {named} and '{stages[-1]}' read"
+            elif stages:
+                reader = f"stage '{stages[0]}' reads"
+            else:
+                reader = "its stage reads"
             self.report.add_warning(
                 entity_type="prestage",
-                entity_name=prestage.model_name,
+                entity_name=model_name,
                 message=(
-                    f"Pre-stage '{prestage.model_name}' isn't generated: it is a "
+                    f"Pre-stage '{model_name}' isn't generated: it is a "
                     f"model of your dbt project, and {reader} it with ref(). "
                     + (
                         "The dbt project in the output folder has no model, seed "

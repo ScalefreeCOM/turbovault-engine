@@ -142,6 +142,9 @@ class _PlanBuilder:
         self.skip_snapshots = skip_snapshots
         self.exec_plan = ExecutionPlan()
         self.public_plan = ImportPlan()
+        # The project's system each of the source's systems is (by id()), for
+        # its tables
+        self._system_match: dict[int, Any] = {}
 
     # ------------------------------------------------------------------ run
     def run(self) -> tuple[ExecutionPlan, ImportPlan]:
@@ -206,18 +209,12 @@ class _PlanBuilder:
             seen.add(id(sys))
             desired.append(sys)
 
-        # A system is identified by where it lives, like its unique
-        # constraint and the executor: a new name for the same schema is a
-        # rename, not a new system (which replace_all would pair with
-        # deleting the old one and everything in it).
-        existing_by_key: dict[tuple[str, str | None], SourceSystem] = {}
-        for ss in self.project.source_systems.all():
-            existing_by_key[(ss.schema_name, ss.database_name)] = ss
+        existing_systems = list(self.project.source_systems.all())
+        matched = self._match_source_systems(desired, existing_systems)
 
         used_pks: set[Any] = set()
         for d in desired:
-            key = (d.schema_name, d.database_name)
-            existing = existing_by_key.get(key)
+            existing = matched.get(id(d))
             if existing is None:
                 if self.strategy == "update_only":
                     self._record(
@@ -256,7 +253,7 @@ class _PlanBuilder:
                 if self._keeps_prestages()
                 else set()
             )
-            for ss in existing_by_key.values():
+            for ss in existing_systems:
                 if ss.pk not in used_pks and ss.pk not in holding_prestages:
                     self._record(
                         DeleteOp(
@@ -265,6 +262,47 @@ class _PlanBuilder:
                             existing_pk=ss.pk,
                         )
                     )
+
+    def _match_source_systems(
+        self, desired: list[DSourceSystem], existing: list[SourceSystem]
+    ) -> dict[int, SourceSystem]:
+        """The project's system each of the source's is, by ``id()``.
+
+        A system is identified by its name; several may share a schema. A
+        system whose name the project doesn't have yet is the project's one
+        in its schema when that is unambiguous (one there not otherwise
+        matched, one new name for it): a rename, not a new system, which
+        ``replace_all`` would pair with deleting the old one and everything
+        in it.
+        """
+        by_name = {ss.name: ss for ss in existing}
+        matched: dict[int, SourceSystem] = {}
+        for d in desired:
+            if d.name in by_name:
+                matched[id(d)] = by_name[d.name]
+        claimed = {ss.pk for ss in matched.values()}
+
+        def location(schema: str | None, database: str | None) -> tuple:
+            return ((schema or "").lower(), (database or "").lower() or None)
+
+        unclaimed: dict[tuple, list[SourceSystem]] = {}
+        for ss in existing:
+            if ss.pk not in claimed:
+                unclaimed.setdefault(
+                    location(ss.schema_name, ss.database_name), []
+                ).append(ss)
+        renamed: dict[tuple, list[DSourceSystem]] = {}
+        for d in desired:
+            if id(d) not in matched:
+                renamed.setdefault(location(d.schema_name, d.database_name), []).append(
+                    d
+                )
+        for key, names in renamed.items():
+            there = unclaimed.get(key, [])
+            if len(names) == 1 and len(there) == 1:
+                matched[id(names[0])] = there[0]
+        self._system_match = matched
+        return matched
 
     def _keeps_prestages(self) -> bool:
         """Whether `replace_all` keeps the pre-stages the source leaves out.
@@ -294,21 +332,19 @@ class _PlanBuilder:
             ).select_related("source_system")
         )
 
-        # Keyed by the system's location, like the systems above.
-        existing_by_key: dict[tuple[str, str | None, str], SourceTable] = {}
+        # Keyed by their system: the project's the source's system is
+        existing_by_key: dict[tuple[Any, str], SourceTable] = {}
         for t in existing_tables:
-            existing_by_key[
-                (
-                    t.source_system.schema_name,
-                    t.source_system.database_name,
-                    t.physical_table_name,
-                )
-            ] = t
+            existing_by_key[(t.source_system_id, t.physical_table_name)] = t
 
         used_pks: set[Any] = set()
         for sys, table in desired_pairs:
-            key = (sys.schema_name, sys.database_name, table.physical_name)
-            existing = existing_by_key.get(key)
+            system = self._system_match.get(id(sys))
+            existing = (
+                existing_by_key.get((system.pk, table.physical_name))
+                if system is not None
+                else None
+            )
             parent_ref = EntityRef(type="source_system", name=sys.name)
             if existing is None:
                 if self.strategy == "update_only":

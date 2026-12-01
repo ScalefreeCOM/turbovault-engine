@@ -71,7 +71,7 @@ turbovault generate --project my_project --skip-validation
 
 | Code | Entity | Rule | How to Fix |
 |------|--------|------|------------|
-| `MDL_001` | Any model | No two models of the project share a name, compared case-insensitively; pre-stages count (`validate.model.duplicate_name`) | Rename one: its model output's name, or the entity |
+| `MDL_001` | Any model | No two models of the project share a name, compared case-insensitively; pre-stages count, but several pre-stages may name one model, read by several stages (`validate.model.duplicate_name`) | Rename one: its model output's name, or the entity |
 | `MDL_002` | Any model | A model name must name a file inside the project: no slashes or `..` (`validate.model.invalid_name`) | Rename the model or the entity |
 | `MDL_003` | Any model | A stored folder must be relative to the dbt project and stay inside it (`validate.model.invalid_folder`) | Use a folder such as `models/raw_vault/hubs` |
 
@@ -163,7 +163,7 @@ dependents (skips with reason `invalid_name` / `depends_on_skipped`).
 |------|--------|------|------------|
 | `YML_001` | Model | SQL model was generated but YAML schema is missing | Check that the corresponding YAML template exists in Django Admin → Model Templates |
 | `TPL_003` | Any model | The template predates something the model needs (warning, `render.template_outdated`): a stage template that doesn't read a pre-stage model or prejoin one; a template that doesn't write the model's stored `config()` settings, its stored tags, or the stored names of the models it references (e.g. a v1 view's v0 table) | Update the template; `python manage.py populate_templates --overwrite` refreshes the workspace's copies (and replaces their customizations) |
-| `PST_001` | Pre-stage | Each dbt generation reminds that the pre-stage's model belongs to the dbt project: TurboVault doesn't generate it, and its stage reads it with `ref()` (warning, `render.prestage.maintained_in_dbt`) | Nothing to fix: generate into the dbt project that contains the model |
+| `PST_001` | Pre-stage | Each dbt generation reminds, once per model, that the pre-stage's model belongs to the dbt project: TurboVault doesn't generate it, and its stages read it with `ref()` (warning, `render.prestage.maintained_in_dbt`) | Nothing to fix: generate into the dbt project that contains the model |
 | `PTH_002` | Model | A model's or source's file would be written outside the output folder. Last line of defence behind `MDL_002`, `MDL_003` and `NAM_001`, also with validation skipped (`render.unsafe_path`) | Rename the entity or fix the naming pattern |
 
 ---

@@ -10,16 +10,20 @@ models:
 [% if hashkey %]
       - name: [[ hashkey.hashkey_name ]]
         description: "Hash key for [[ hub_name ]]"
+[% if generate_tests %]
         data_tests:
           - unique
           - not_null
+[% endif %]
 [% endif %]
 [% for bk in business_key_columns %]
       - name: [[ bk | yaml_scalar ]]
 [% set docs = column_descriptions.get(bk) %]
         description: [[ (((docs.description or docs.source_description) if docs else none) or "Business key column") | yaml_quote ]]
+[% if generate_tests %]
         data_tests:
           - not_null
+[% endif %]
 [% endfor %]
       - name: ldts
         description: "Load date timestamp"

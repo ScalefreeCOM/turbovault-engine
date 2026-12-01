@@ -185,3 +185,55 @@ source_models: stg_{{ var('entity') }}
         project_vars={"entity": "customer"},
     )
     assert interpret(capture.package_calls[0]).params == EXPECTED
+
+
+# Tabs where dbt's YAML loader (libyaml) accepts them and PyYAML's
+# pure-Python one doesn't: dbt parsed such a project, so the import must too.
+TABBED_YAML = {
+    "at the ends of lines": (
+        "hashkey: hk_customer_h\t\nbusiness_keys:\t\n    - customer_id\t\t\n"
+        "source_models: stg_customer\t"
+    ),
+    "between a key and its value": (
+        "hashkey:\thk_customer_h\nbusiness_keys:\n    - customer_id\n"
+        "source_models:\tstg_customer"
+    ),
+    "before a comment": (
+        "hashkey: hk_customer_h\t# the hub's key\nbusiness_keys:\n"
+        "    - customer_id\nsource_models: stg_customer"
+    ),
+}
+
+
+@pytest.mark.parametrize("where", sorted(TABBED_YAML))
+@pytest.mark.parametrize("notation", ["yaml_metadata", "fromyaml"])
+def test_tabs_dbt_accepts_are_read(where, notation):
+    block = "{%- set yaml_metadata -%}\n" + TABBED_YAML[where] + "\n{%- endset -%}\n"
+    if notation == "yaml_metadata":
+        raw = block + "{{ datavault4dbt.hub(yaml_metadata=yaml_metadata) }}"
+    else:
+        raw = (
+            block
+            + "{%- set m = fromyaml(yaml_metadata) -%}\n"
+            + "{{ datavault4dbt.hub(hashkey=m['hashkey'], "
+            + "business_keys=m['business_keys'], source_models=m['source_models']) }}"
+        )
+
+    capture = capture_model(raw)
+
+    assert capture.error is None
+    resolved = interpret(capture.package_calls[0])
+    assert resolved.params == EXPECTED
+    assert resolved.notes == []
+
+
+def test_without_libyaml_trailing_tabs_are_read(monkeypatch):
+    import yaml
+    from engine.services.imports.dbt import yaml_loading
+
+    monkeypatch.setattr(yaml_loading, "_LOADER", yaml.SafeLoader)
+
+    assert yaml_loading.load_yaml(TABBED_YAML["at the ends of lines"]) == {
+        **EXPECTED,
+        "business_keys": ["customer_id"],
+    }

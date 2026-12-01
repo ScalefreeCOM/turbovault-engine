@@ -480,6 +480,48 @@ def test_vault_folders_may_follow_the_source_system(tmp_path):
     assert "hub" not in domain.hubs["customer_h"].outputs
 
 
+def test_subject_folders_below_kind_folders_become_groups(tmp_path):
+    from engine.services.runtime_config import EngineRuntimeConfig
+
+    path = write_manifest(
+        tmp_path,
+        [
+            STG_CUSTOMER,
+            STG_ORDERS,
+            configured(CUSTOMER_H, folder="models/raw_vault/hubs/customer"),
+            configured(CUSTOMER_S_V0, folder="models/raw_vault/02_satellites/customer"),
+            configured(CUSTOMER_S_V1, folder="models/raw_vault/02_satellites/customer"),
+            configured(ORDER_H, folder="models/raw_vault/hubs/order"),
+            configured(ORDER_CUSTOMER_L, folder="models/raw_vault/links/order"),
+        ],
+        [CUSTOMER, ORDERS],
+    )
+
+    domain, _ = map_manifest(path, EngineRuntimeConfig())
+
+    assert domain.groups == {"customer", "order"}
+    assert domain.hubs["customer_h"].group_name == "customer"
+    assert domain.satellites["customer_s"].group_name == "customer"
+    assert domain.links["order_customer_l"].group_name == "order"
+    # A folder pattern per kind, with the group below the kind's folder
+    found = suggestions(domain)
+    assert found["folders.hub"] == "models/raw_vault/hubs/[[ group ]]"
+    assert found["folders.satellite"] == "models/raw_vault/02_satellites/[[ group ]]"
+    assert found["folders.link"] == "models/raw_vault/links/[[ group ]]"
+
+    domain, _ = map_manifest(path, EngineRuntimeConfig().with_settings(found))
+
+    assert all(
+        output.folder is None
+        for entity in (
+            *domain.hubs.values(),
+            *domain.links.values(),
+            *domain.satellites.values(),
+        )
+        for output in (entity.outputs or {}).values()
+    )
+
+
 def test_folders_named_after_kinds_of_model_are_no_groups(tmp_path):
     path = write_manifest(
         tmp_path,
@@ -601,6 +643,7 @@ def test_settings_are_written_into_config_yml_keeping_the_rest(tmp_path):
             "dbt_project_name": "shop_dv",
             "global_vars": {"datavault4dbt.hash": "SHA2"},
             "dbt_packages": [{"package": "dbt-labs/dbt_utils", "version": "1.3.0"}],
+            "datavault4dbt_dispatch": ["shop", "company_macros"],
         },
     )
 
@@ -618,6 +661,7 @@ def test_settings_are_written_into_config_yml_keeping_the_rest(tmp_path):
     assert runtime.dbt_packages == [
         {"package": "dbt-labs/dbt_utils", "version": "1.3.0"}
     ]
+    assert runtime.datavault4dbt_dispatch == ["shop", "company_macros"]
 
     # An invalid setting leaves the file as it is
     before = path.read_text(encoding="utf-8")
@@ -780,3 +824,70 @@ def test_the_delivery_method_switch_is_found_when_the_project_has_it_on(tmp_path
     assert (switch.value, switch.current) == (True, True)
     assert (switch.matching, switch.total) == (1, 2)
     assert "use_delivery_method" not in domain.project_settings.suggestions
+
+
+# ---------------------------------------------------------------------------
+# datavault4dbt's macros: dispatch and the project's own versions
+# ---------------------------------------------------------------------------
+
+
+def test_the_dispatch_for_datavault4dbt_is_suggested_as_a_search_order(tmp_path):
+    from engine.services.runtime_config import EngineRuntimeConfig
+
+    (tmp_path / "dbt_project.yml").write_text(
+        textwrap.dedent("""
+            name: shop
+            dispatch:
+              - macro_namespace: dbt_utils
+                search_order: [shop, dbt_utils]
+              - macro_namespace: datavault4dbt
+                search_order: [shop, company_macros, datavault4dbt]
+            """),
+        encoding="utf-8",
+    )
+    path = write_manifest(tmp_path, [STG_CUSTOMER, STG_ORDERS], [CUSTOMER, ORDERS])
+
+    domain, _ = map_manifest(path, EngineRuntimeConfig())
+
+    found = suggestions(domain)
+    assert found["datavault4dbt_dispatch"] == ["shop", "company_macros"]
+    # The setting carries it: the other settings keep only dbt_utils' dispatch
+    assert found["dbt_project_settings"]["dispatch"] == [
+        {"macro_namespace": "dbt_utils", "search_order": ["shop", "dbt_utils"]}
+    ]
+
+
+def test_the_projects_own_versions_of_datavault4dbts_macros_are_reported(tmp_path):
+    import json
+
+    path = write_manifest(tmp_path, [STG_CUSTOMER, STG_ORDERS], [CUSTOMER, ORDERS])
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+
+    def macro(package: str, name: str, file: str = "") -> tuple[str, dict]:
+        return f"macro.{package}.{name}", {
+            "name": name,
+            "package_name": package,
+            "original_file_path": file,
+            "macro_sql": "",
+        }
+
+    manifest["macros"] = dict(
+        [
+            macro("datavault4dbt", "hub"),
+            macro("datavault4dbt", "default__hub"),
+            macro("datavault4dbt", "default__hash"),
+            macro("shop", "default__hub", "macros/hub.sql"),
+            macro("shop", "snowflake__hash", "macros/hash.sql"),
+            macro("shop", "cents_to_euros", "macros/money.sql"),
+        ]
+    )
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    _domain, issues = map_manifest(path)
+
+    (issue,) = [i for i in issues if i.code == "dbt.macros_overridden"]
+    assert issue.severity == "info"
+    assert issue.message.startswith(
+        "The dbt project has its own versions of datavault4dbt's macros: "
+        "default__hub (macros/hub.sql), snowflake__hash (macros/hash.sql). "
+    )
