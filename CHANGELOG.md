@@ -5,6 +5,30 @@ All notable changes to TurboVault Engine will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.25.0...turbovault-engine-v0.26.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **import:** identify source systems by their name, so several may share a schema
+
+### Features
+
+* **generation:** dispatch datavault4dbt's macros to the packages a project names (setting datavault4dbt_dispatch) ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **import:** identify source systems by their name, so several may share a schema ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **import:** leave a dbt project's Business Vault out, with options to import it and to exclude more folders ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **import:** warn about Data Vault models built without datavault4dbt ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+
+
+### Bug Fixes
+
+* **generation:** honor the "generate tests" setting, write no tests for a Satellite's v1 view, and no empty data_type for columns without a type ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **generation:** keep stale-file removal inside the output folder, report no stale files on selection runs, and name each write issue's files ([#248](https://github.com/ScalefreeCOM/turbovault-engine/issues/248)) ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **generation:** let several stages read one pre-stage model ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **import:** find a link's Hubs by its relationships tests instead of guessing, and say why a Hub is missing ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **import:** find groups in subject folders below kind folders, with folder patterns per kind ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+* **import:** read a dbt project's YAML as dbt does, so tabs at line ends, after a key or before a comment no longer fail the import ([95a854d](https://github.com/ScalefreeCOM/turbovault-engine/commit/95a854dd3f6008f1233a9cb4f1a46df20d671e11))
+
 ## [0.25.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.24.0...turbovault-engine-v0.25.0) (2026-11-26)
 
 
