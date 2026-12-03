@@ -47,12 +47,22 @@ jobs:
       continue-on-error: true
 
   test:
-    name: Test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ['3.12', '3.13']
+        # One Windows job catches path separators and line endings
+        # (backslashes in config.yml, CRLF in generated files).
+        include:
+          - os: windows-latest
+            python-version: '3.13'
+    # Git Bash on Windows, so the steps below run unchanged on both OSes
+    defaults:
+      run:
+        shell: bash
 
     steps:
     - uses: actions/checkout@v7

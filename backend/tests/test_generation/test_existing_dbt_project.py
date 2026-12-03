@@ -88,6 +88,21 @@ def test_an_empty_folder_gets_a_complete_project_and_a_record(project, tmp_path)
     assert not project_files_kept(_dbt(tmp_path))
 
 
+def test_generated_files_match_their_recorded_checksum(project, tmp_path):
+    """Generated files get LF line endings on every OS (no CRLF on Windows),
+    so the checksum recorded for a file is the checksum of the file on disk."""
+    from engine.services.generation.dbt_target import RECORD, checksum
+
+    _generate(project, tmp_path)
+
+    root = _dbt(tmp_path)
+    for relative, recorded in _record(tmp_path).items():
+        data = (root / relative).read_bytes()
+        assert b"\r\n" not in data, relative
+        assert checksum(data) == recorded, relative
+    assert b"\r\n" not in (root / RECORD).read_bytes()
+
+
 def test_an_existing_dbt_project_keeps_its_project_files(project, tmp_path):
     root = _existing_project(tmp_path)
 
@@ -277,7 +292,11 @@ def test_record_entries_outside_the_folder_are_never_deleted(project, tmp_path):
     linked = tmp_path / "linked.txt"
     linked.write_text("keep me too\n", encoding="utf-8")
     link = _dbt(tmp_path) / "models" / "link.sql"
-    link.symlink_to(linked)
+    try:
+        link.symlink_to(linked)
+    except OSError as exc:
+        # Windows allows symlinks only with admin rights or Developer Mode
+        pytest.skip(f"cannot create symlinks here: {exc}")
     _write_record(
         tmp_path,
         {

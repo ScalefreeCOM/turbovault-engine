@@ -72,7 +72,7 @@ def write_record(
     if project_files_kept:
         record["project_files"] = "kept"
     record["files"] = dict(sorted(files.items()))
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 # libyaml's safe loader where PyYAML has it: many times faster on a large
