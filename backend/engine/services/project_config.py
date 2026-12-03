@@ -177,7 +177,7 @@ def write_project_config(config_path: Path, config) -> None:
     if config.dbt_project:
         dbt_project: dict = {}
         if config.dbt_project.path is not None:
-            dbt_project["path"] = str(config.dbt_project.path)
+            dbt_project["path"] = config.dbt_project.path.as_posix()
         for key in ("vars", "models", "settings", "packages", "datavault4dbt_dispatch"):
             if value := getattr(config.dbt_project, key):
                 dbt_project[key] = value
@@ -188,7 +188,7 @@ def write_project_config(config_path: Path, config) -> None:
     if config.source:
         config_dict["source"] = {
             "type": config.source.type.value,
-            "path": str(config.source.path),
+            "path": config.source.path.as_posix(),
         }
 
     config_path.parent.mkdir(parents=True, exist_ok=True)

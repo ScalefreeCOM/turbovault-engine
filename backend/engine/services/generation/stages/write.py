@@ -238,7 +238,7 @@ def _write_project(
         seen_paths.add(full)
         try:
             full.parent.mkdir(parents=True, exist_ok=True)
-            full.write_text(a.content, encoding="utf-8")
+            full.write_text(a.content, encoding="utf-8", newline="\n")
         except OSError as exc:
             issues.append(
                 make_issue(
@@ -363,6 +363,7 @@ def _keep_project_sources(full: Path, content: str, output_path: Path) -> list[I
             kept, sort_keys=False, default_flow_style=False, allow_unicode=True
         ),
         encoding="utf-8",
+        newline="\n",
     )
     tables = [
         f"{source['name']}.{table.get('name')}"
@@ -592,7 +593,7 @@ def _write_single_file(
         target = target / f"export.{extension}"
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        target.write_text(artifact.content, encoding="utf-8")
+        target.write_text(artifact.content, encoding="utf-8", newline="\n")
     except OSError as exc:
         return artifacts, [
             make_issue(
