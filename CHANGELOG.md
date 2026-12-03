@@ -5,6 +5,13 @@ All notable changes to TurboVault Engine will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.1](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.26.0...turbovault-engine-v0.26.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **generation:** write LF line endings and POSIX config paths on Windows ([#251](https://github.com/ScalefreeCOM/turbovault-engine/issues/251)) ([585a1c6](https://github.com/ScalefreeCOM/turbovault-engine/commit/585a1c667fceb9ead77038ff66c885de246080bf))
+
 ## [0.26.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.25.0...turbovault-engine-v0.26.0) (2026-12-01)
 
 
