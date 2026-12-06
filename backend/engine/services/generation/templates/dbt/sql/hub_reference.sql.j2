@@ -10,8 +10,9 @@ source_models:
 [% if source.rsrc_static %]
       rsrc_static: [[ source.rsrc_static | yaml_quote ]]
 [% endif %]
-[% if source.business_key_columns %]
-      ref_keys: 
+[# ref_keys: only where the stage names the keys differently; datavault4dbt takes the ref_keys below otherwise #]
+[% if source.business_key_columns and source.business_key_columns != reference_key_columns %]
+      ref_keys:
     [% for rk in source.business_key_columns %]
         - [[ rk | yaml_scalar ]]
     [% endfor %]

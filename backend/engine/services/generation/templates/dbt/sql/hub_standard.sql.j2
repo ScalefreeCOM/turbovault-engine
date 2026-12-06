@@ -14,7 +14,8 @@ source_models:
 [% if source.hk_column and source.hk_column != hashkey.hashkey_name %]
       hk_column: [[ source.hk_column ]]
 [% endif %]
-[% if source.business_key_columns %]
+[# bk_columns: only where the stage names the keys differently; datavault4dbt takes business_keys otherwise #]
+[% if source.business_key_columns and source.business_key_columns != business_key_columns %]
       bk_columns:
 [% for bk in source.business_key_columns %]
           - [[ bk | yaml_scalar ]]
