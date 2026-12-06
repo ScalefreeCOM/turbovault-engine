@@ -373,9 +373,20 @@ def test_a_stage_reading_a_model_gets_a_prestage(tmp_path):
 
     domain, issues = map_manifest(path)
 
-    table = domain.source_systems["crm"].tables["crm|address"]
+    # The pattern would name it 'address', the dbt source it reads: it is
+    # named after its model, and the source is declared without a stage (D37)
+    crm = domain.source_systems["crm"].tables
+    table = crm["crm|pstg__crm__address"]
     assert table.table_type == "prestage"
-    assert names(table.outputs) == {}
+    assert table.reads == ["crm|address"]
+    assert names(table.outputs) == {
+        "prestage": "pstg__crm__address",
+        "stage": "stg__crm__address",
+    }
+    assert (crm["crm|address"].table_type, crm["crm|address"].generate_stage) == (
+        "physical",
+        False,
+    )
     assert "dbt.prestage_maintained_in_dbt" in codes(issues)
 
 

@@ -117,6 +117,12 @@ class DSourceTable:
     # "physical" or "prestage". None when the format has no place for it: the
     # table keeps its type (a new one is physical).
     table_type: str | None = None
+    # Whether the table gets a stage. None when the format has no place for
+    # it: the table keeps what it has (a new one gets a stage).
+    generate_stage: bool | None = None
+    # A pre-stage's lineage: the identifiers of the source tables its model
+    # reads. None keeps what the table has.
+    reads: list[str] | None = None
     # Stage options and the delivery method. None keeps what the table has;
     # CLEAR inherits from the source system and the project.
     include_source_columns: Any = None

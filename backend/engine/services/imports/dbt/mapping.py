@@ -343,6 +343,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self._target_database = self.index.target_database()
         for model in sorted(self.index.models_with("stage"), key=self._stage_order):
             self._map_stage(model)
+        self._add_project_sources()
         for model in self.index.models_with("hub", "ref_hub"):
             self._map_hub(model)
         for model in self.index.models_with("link", "nh_link"):
@@ -743,9 +744,15 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         # name, if it fits, else the model's name.
         values = invert_pattern(self.config.prestage_naming, model_name) or {}
         physical = model_name
-        if values.get("source_system", dbt_source_name(system.name)) == dbt_source_name(
-            system.name
-        ) and values.get("source_table"):
+        # A dbt source of the system has its table's name (the source the
+        # model prepares, typically): named after its model instead (D37)
+        declared = self._declared_tables(system)
+        if (
+            values.get("source_system", dbt_source_name(system.name))
+            == dbt_source_name(system.name)
+            and values.get("source_table")
+            and values["source_table"].lower() not in declared
+        ):
             physical = values["source_table"]
         if own_table:
             stage_values = invert_pattern(self.config.stage_naming, model.name) or {}
@@ -757,6 +764,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 name
                 for name in candidates
                 if f"{system.name}|{name}" not in system.tables
+                and name.lower() not in declared
             )
         identifier = f"{system.name}|{physical}"
         table = system.tables.get(identifier)
@@ -777,6 +785,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                     ),
                 ),
                 outputs={},
+                reads=self._prestage_reads(node),
             )
             derived = apply_pattern(
                 self.config.prestage_naming,
@@ -800,6 +809,40 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 entity=EntityRef(type="source_table", name=physical),
             )
         return system, table
+
+    def _declared_tables(self, system: DSourceSystem) -> set[str]:
+        """The lowercased names of the tables the project's dbt sources
+        declare in ``system`` (see ``_add_project_sources``)."""
+        wanted = dbt_source_name(system.name)
+        return {
+            str(node.get("name") or "").lower()
+            for node in self.index.project_sources()
+            if dbt_source_name(str(node.get("source_name") or "")) == wanted
+        }
+
+    def _prestage_reads(self, node: dict[str, Any]) -> list[str]:
+        """A pre-stage's lineage: the project's source tables its model reads,
+        directly or through other models, as table identifiers (spec D37)."""
+        declared = {source["unique_id"] for source in self.index.project_sources()}
+        reads: list[str] = []
+        for source in self.index.upstream_sources(node["unique_id"]):
+            if source["unique_id"] not in declared:
+                continue  # a package's, or in an excluded folder
+            identifier = self._source_table(source)[1].identifier
+            if identifier not in reads:
+                reads.append(identifier)
+        return reads
+
+    def _add_project_sources(self) -> None:
+        """Every source table the project declares, also the ones no stage
+        reads (spec D37).
+
+        Pre-stages, prejoins and the project's other models read them, so
+        TurboVault's sources.yml must go on declaring them. They get no stage
+        (``_finish_tables``).
+        """
+        for node in self.index.project_sources():
+            self._source_table(node)
 
     # -- stages -----------------------------------------------------------------
 
@@ -867,6 +910,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             return
 
         stage = _Stage(model=model, system=system, table=table)
+        table.generate_stage = True
         hashkeys, hashdiffs = normalize_hashed_columns(
             call.params.get("hashed_columns")
         )
@@ -2364,6 +2408,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         inherits (spec D28).
         """
         self._drop_link_renames()
+        self._finish_tables_without_stage()
         self._value_samples = {
             attribute: [
                 (
@@ -2379,6 +2424,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 )
                 for system in self.domain.source_systems.values()
                 for table in system.tables.values()
+                if table.generate_stage
             ]
             for attribute in (
                 "record_source_value",
@@ -2387,7 +2433,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             )
         }
         for system in self.domain.source_systems.values():
-            tables = list(system.tables.values())
+            tables = [t for t in system.tables.values() if t.generate_stage]
             for table in tables:
                 method = (
                     "single_batch"
@@ -2415,6 +2461,44 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 entity=EntityRef(type="source_table", name=table_name),
                 suggestion="Provide catalog.json, or describe the columns in YAML.",
             )
+
+    def _finish_tables_without_stage(self) -> None:
+        """The tables no stage of the project reads get none (spec D37).
+
+        They are only declared in sources.yml; what a stage would take from
+        them (record source, load date, delivery method) inherits.
+        """
+        names: list[str] = []
+        seen: set[int] = set()
+        for system in self.domain.source_systems.values():
+            for table in system.tables.values():
+                if id(table) in seen or table.generate_stage is not None:
+                    continue
+                seen.add(id(table))
+                table.generate_stage = False
+                table.record_source_value = CLEAR
+                table.static_part_of_record_source = CLEAR
+                table.load_date_value = CLEAR
+                table.delivery_method = CLEAR
+                names.append(f"{system.name}.{table.physical_name}")
+        if not names:
+            return
+        many = len(names) != 1
+        self._issue(
+            None,
+            "info",
+            Code.DBT_SOURCES_WITHOUT_STAGE,
+            f"{len(names)} source table{'s' if many else ''} without a stage in the "
+            f"dbt project {'are' if many else 'is'} imported without one, so "
+            "sources.yml keeps declaring "
+            f"{'them' if many else 'it'}: "
+            + ", ".join(sorted(names)[:10])
+            + (", ..." if len(names) > 10 else ""),
+            suggestion=(
+                "Pre-stages, prejoins or other models of the project read them. "
+                "Turn a table's stage on to load the Data Vault from it."
+            ),
+        )
 
     def _drop_link_renames(self) -> None:
         """Drop the derived columns that only rename a link's dependent child

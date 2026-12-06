@@ -920,6 +920,7 @@ class _Executor:
             static_part_of_record_source=table_d.static_part_of_record_source,
             description=table_d.description,
             table_type=table_d.table_type,
+            generate_stage=table_d.generate_stage,
             include_source_columns=table_d.include_source_columns,
             enable_ghost_records=table_d.enable_ghost_records,
             sequence_column=table_d.sequence_column,
@@ -1004,6 +1005,27 @@ class _Executor:
 
         self._apply_model_outputs(
             "source_table", obj, table_d.outputs, op.entity_type, op.name
+        )
+        if table_d.reads is not None:
+            self._apply_reads(obj, table_d.reads)
+
+    def _apply_reads(self, table: SourceTable, identifiers: list[str]) -> None:
+        """Make a pre-stage's lineage the tables ``identifiers`` name.
+
+        The planner puts the tables a pre-stage reads before it, so they exist;
+        one the import left out (``update_only``) is left out here too.
+        """
+        read = []
+        for identifier in identifiers:
+            target = self._source_tables_by_identifier.get(identifier)
+            if target is not None and target.pk != table.pk and target not in read:
+                read.append(target)
+        sync_members(
+            table,
+            "reads",
+            read,
+            key=lambda t: f"{t.source_system.name}.{t.physical_table_name}",
+            outcome=self._current,
         )
 
     def _ensure_source_column(

@@ -70,6 +70,7 @@ class Code:
     VALIDATE_STAGE_NO_SOURCE_TABLE = "validate.stage.no_source_table"
     VALIDATE_STAGE_NO_KEYS = "validate.stage.no_keys"
     VALIDATE_STAGE_DUPLICATE_HASHDIFF = "validate.stage.duplicate_hashdiff"
+    VALIDATE_STAGE_NOT_GENERATED = "validate.stage.not_generated"
     VALIDATE_REFERENCE_TABLE_SATELLITE_WITHOUT_V1 = (
         "validate.reference_table.satellite_without_v1"
     )

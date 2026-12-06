@@ -107,6 +107,11 @@ table types alone; a `replace_all` import of such a file doesn't delete
 pre-stages either. The export's `prestages` and `stages` lists are derived from
 the tables and are not read back.
 
+A table's `generate_stage` and a pre-stage's `reads` (the tables its model
+reads, as `{source_system, table_name}`) round-trip too. The import writes a
+pre-stage after the tables it reads; a table it doesn't import is left out of
+`reads`. An export from before these existed leaves them unchanged.
+
 ### Options and settings
 
 The options of stages, hubs, links, satellites, PITs and snapshot controls

@@ -325,6 +325,8 @@ class _PlanBuilder:
                     continue
                 seen_tables.add(id(table))
                 desired_pairs.append((sys, table))
+        # Pre-stages naming the tables they read come last: those then exist.
+        desired_pairs.sort(key=lambda pair: bool(pair[1].reads))
 
         existing_tables = list(
             SourceTable.objects.filter(

@@ -259,6 +259,13 @@ class SourceDerivedColumnDef(BaseModel):
     description: str | None = None
 
 
+class SourceTableRef(BaseModel):
+    """A source table, named by its source system and its name."""
+
+    source_system: str
+    table_name: str
+
+
 class SourceTableDef(BaseModel):
     """Definition of a source table with its columns and metadata."""
 
@@ -269,6 +276,21 @@ class SourceTableDef(BaseModel):
             "physical: a table of the source system, read with source(). "
             "prestage: a dbt model of the project (pre-stage) the stage reads "
             "with ref(); the dbt project maintains it"
+        ),
+    )
+    generate_stage: bool = Field(
+        default=True,
+        description=(
+            "Whether the table gets a stage. False: it is only declared (in "
+            "sources.yml), e.g. a dbt source only a pre-stage or a prejoin reads; "
+            "nothing may load from it"
+        ),
+    )
+    reads: list[SourceTableRef] = Field(
+        default_factory=list,
+        description=(
+            "For a pre-stage: the source tables its model reads, directly or "
+            "through other models of the dbt project"
         ),
     )
     alias: str | None = None
