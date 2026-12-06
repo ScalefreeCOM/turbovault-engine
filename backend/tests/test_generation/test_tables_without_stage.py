@@ -98,3 +98,20 @@ def test_sqlmesh_writes_no_stage_for_it_either(project, tmp_path):
     models = {path.stem.lower() for path in (tmp_path / "sqlmesh").rglob("*.py")}
     assert "stg__crm__customer" in models
     assert not [name for name in models if "region" in name]
+
+
+def test_its_models_leave_the_stage_out(project):
+    from engine.models import SourceTable
+    from engine.services.generation.preview import generated_models, project_models
+
+    region = _without_stage(project, "REGION", "R_KEY")
+    prestage = _without_stage(project, "REGION_PREP", "R_KEY")
+    prestage.table_type = SourceTable.TableType.PRESTAGE
+    prestage.save()
+
+    assert generated_models(region) == []
+    # A pre-stage without a stage still names its model (prejoins ref() it)
+    assert [m.kind for m in generated_models(prestage)] == ["prestage"]
+    listed = {entity.entity_name for entity in project_models(project)}
+    assert "REGION" not in listed
+    assert "CUSTOMER" in listed

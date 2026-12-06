@@ -260,7 +260,12 @@ def _models_of(entity: Any, outputs: Any) -> list[tuple[str, str]]:
     """(kind, model name) of each model the entity can generate."""
     kind = type(entity).__name__
     if kind == "SourceTable":
-        models = [("stage", outputs.stage(entity).model_name)]
+        # A table without a stage is only declared (spec D37)
+        models = (
+            [("stage", outputs.stage(entity).model_name)]
+            if entity.generate_stage
+            else []
+        )
         if entity.table_type == "prestage":
             models.insert(0, ("prestage", outputs.prestage_name(entity)))
         return models

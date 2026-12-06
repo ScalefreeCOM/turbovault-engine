@@ -1488,6 +1488,8 @@ D37 supersedes D16.
   (`entity` the entity, `location.field` `source_table`), "Hub 'X' loads from 'CRM.ADDRESS', which has no
   stage: turn on the table's stage, or load the Hub from another table".
 - A pre-stage whose stage is off still has its model name, so prejoins can read it with `ref()`.
+- `generated_models()` and `project_models()` leave out the stage of a table whose stage is off; a physical one
+  then lists no models (and `project_models()` leaves it out), a pre-stage only its `prestage` model.
 
 ### dbt import
 
