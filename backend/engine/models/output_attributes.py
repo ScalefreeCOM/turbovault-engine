@@ -57,6 +57,7 @@ OUTPUT_ATTRIBUTE_FIELDS: tuple[str, ...] = (
     "schema",
     "database",
     "custom_config_json",
+    "generate_yaml",
 )
 
 # config() keys that have their own attribute; the further config may not set

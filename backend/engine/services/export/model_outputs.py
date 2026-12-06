@@ -184,6 +184,7 @@ class ModelOutputs:
                     materialized=row.materialized or None,
                     tags=list(row.tags) if row.tags is not None else None,
                     custom_config_json=dict(row.config) if row.config else None,
+                    generate_yaml=row.generate_yaml,
                 )
             except ValueError as exc:
                 raise ValueError(
@@ -212,6 +213,7 @@ class ModelOutputs:
             materialized=row.materialized or None,
             tags=list(row.tags) if row.tags is not None else None,
             config=dict(row.config) if row.config else None,
+            generate_yaml=row.generate_yaml,
         )
 
     def _derived(self, kind: str, entity: Any) -> ModelOutputDef:

@@ -125,6 +125,10 @@ class EngineRuntimeConfig:
     # (satellite_v1, reference_table, pit, snapshot_control_v0,
     # snapshot_control_v1). Kinds left out keep their default.
     model_materializations: dict[str, str] = field(default_factory=dict, hash=False)
+    # Whether the models of a kind (stage, hub, link, satellite_v0, ...) get
+    # their .yml file; a kind left out does. A model's own setting
+    # (ModelOutput.generate_yaml) wins.
+    model_yaml: dict[str, bool] = field(default_factory=dict, hash=False)
 
     # Opt-in profiles.yml. `profiles` maps a profile name to
     # `{"target": ..., "outputs": {<target>: {"type": <adapter>, ...}}}` and is
@@ -251,6 +255,7 @@ class EngineRuntimeConfig:
             create_zip=config.output.create_zip,
             export_sources=config.output.export_sources,
             generate_tests=config.output.generate_tests,
+            model_yaml=dict(config.output.model_yaml),
             generate_dbml=config.output.generate_dbml,
             sqlmesh_dialect=sm.dialect,
             sqlmesh_gateway=sm.gateway,

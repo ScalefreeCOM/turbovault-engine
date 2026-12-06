@@ -620,6 +620,7 @@ class DbtProjectGenerator:
         self,
         *,
         entity_type: str,
+        kind: str,
         model_name: str,
         directory: Path,
         sql_template: Template | None,
@@ -631,6 +632,9 @@ class DbtProjectGenerator:
     ) -> str | None:
         """Render and write a model's SQL and YAML files; return the SQL.
 
+        *kind* is the model's kind (``ModelOutput.Kind``): its YAML file is
+        written unless the model's own setting, else the project's for its
+        kind (``model_yaml``), turns it off.
         *references* are the models the SQL must name (a v1 view's v0 table,
         a PIT's satellites, ...): a template that doesn't is outdated.
         """
@@ -649,7 +653,11 @@ class DbtProjectGenerator:
             )
             write_sql_file(path, sql_content)
             self.report.add_file(path, entity_type, model_name, "sql")
-        if yaml_template is not None:
+        if yaml_template is not None and not self._yaml_wanted(
+            kind, model_config.output
+        ):
+            self.report.without_yaml.add(model_name)
+        elif yaml_template is not None:
             yaml_content = yaml_template.render(**context)
             path = self._checked_path(
                 directory / get_model_filename(model_name, extension="yml")
@@ -660,6 +668,13 @@ class DbtProjectGenerator:
             entity_type, model_name, model_config, sql_content, yaml_content, references
         )
         return sql_content
+
+    def _yaml_wanted(self, kind: str, output: ModelOutputDef | None) -> bool:
+        """Whether a model gets its YAML file: its own setting, else the
+        project's for its kind; a kind the project leaves out does."""
+        if output is not None and output.generate_yaml is not None:
+            return output.generate_yaml
+        return self.config.model_yaml.get(kind, True)
 
     def _check_model_templates(
         self,
@@ -1102,6 +1117,7 @@ class DbtProjectGenerator:
                 )
                 content = self._write_model(
                     entity_type="stage",
+                    kind="stage",
                     model_name=stage.stage_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1157,6 +1173,7 @@ class DbtProjectGenerator:
                 )
                 self._write_model(
                     entity_type=entity_type,
+                    kind="hub",
                     model_name=hub.hub_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1212,6 +1229,7 @@ class DbtProjectGenerator:
                 )
                 self._write_model(
                     entity_type=entity_type,
+                    kind="link",
                     model_name=link.link_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1280,6 +1298,7 @@ class DbtProjectGenerator:
                 context["satellite_name"] = v0_name
                 self._write_model(
                     entity_type=entity_type,
+                    kind="satellite_v0",
                     model_name=v0_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1361,6 +1380,7 @@ class DbtProjectGenerator:
             directory, model_config = self._placement(output, default_dir, "raw_vault")
             self._write_model(
                 entity_type="satellite_v1",
+                kind="satellite_v1",
                 model_name=v1_name,
                 directory=directory,
                 sql_template=sql_template,
@@ -1502,6 +1522,7 @@ class DbtProjectGenerator:
                 )
                 self._write_model(
                     entity_type="satellite_record_tracking",
+                    kind="record_tracking_satellite",
                     model_name=rts_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1641,6 +1662,7 @@ class DbtProjectGenerator:
                 )
                 self._write_model(
                     entity_type="satellite_effectivity",
+                    kind="effectivity_satellite",
                     model_name=es_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1695,6 +1717,7 @@ class DbtProjectGenerator:
                 )
                 self._write_model(
                     entity_type="pit",
+                    kind="pit",
                     model_name=pit.pit_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1755,6 +1778,7 @@ class DbtProjectGenerator:
                 )
                 self._write_model(
                     entity_type="reference_table",
+                    kind="reference_table",
                     model_name=ref_table.table_name,
                     directory=directory,
                     sql_template=sql_template,
@@ -1843,6 +1867,7 @@ class DbtProjectGenerator:
                     )
                     self._write_model(
                         entity_type="snapshot_control_v0",
+                        kind="snapshot_control_v0",
                         model_name=snap_ctrl.v0_name,
                         directory=directory,
                         sql_template=v0_sql_template,
@@ -1865,6 +1890,7 @@ class DbtProjectGenerator:
                     )
                     sql = self._write_model(
                         entity_type="snapshot_control_v1",
+                        kind="snapshot_control_v1",
                         model_name=snap_ctrl.v1_name,
                         directory=directory,
                         sql_template=v1_sql_template,

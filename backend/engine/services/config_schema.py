@@ -17,6 +17,22 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 DbtMaterialization = Literal["table", "view", "incremental", "ephemeral"]
 
 # Models whose own materialization (in their config() block) can be set.
+# The kinds of models that have a .yml file (a pre-stage belongs to the dbt
+# project): the keys of model_yaml.
+YamlModelKind = Literal[
+    "stage",
+    "hub",
+    "link",
+    "satellite_v0",
+    "satellite_v1",
+    "effectivity_satellite",
+    "record_tracking_satellite",
+    "pit",
+    "reference_table",
+    "snapshot_control_v0",
+    "snapshot_control_v1",
+]
+
 ModelKind = Literal[
     "satellite_v1",
     "reference_table",
@@ -635,6 +651,15 @@ class OutputConfiguration(BaseModel):
         description=(
             "Whether the generated models' YAML has dbt tests (data_tests); "
             "a satellite's v1 view never has its own"
+        ),
+    )
+
+    model_yaml: dict[YamlModelKind, bool] = Field(
+        default_factory=dict,
+        description=(
+            "Whether the models of a kind get their .yml file (description, "
+            "columns, tests), e.g. {satellite_v1: false}; kinds left out do. A "
+            "model's own setting wins"
         ),
     )
 
