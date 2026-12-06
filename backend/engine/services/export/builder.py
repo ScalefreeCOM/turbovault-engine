@@ -46,6 +46,7 @@ from engine.services.export.models import (
     SourceDerivedColumnDef,
     SourceSystemDef,
     SourceTableDef,
+    SourceTableRef,
     StageDefinition,
     StageHashdiffDef,
     StageHashkeyDef,
@@ -208,7 +209,11 @@ class ModelBuilder:
 
         source_systems = SourceSystem.objects.filter(
             project=self.project
-        ).prefetch_related("tables__columns", "tables__derived_columns")
+        ).prefetch_related(
+            "tables__columns",
+            "tables__derived_columns",
+            "tables__reads__source_system",
+        )
 
         result = []
         for source_system in source_systems:
@@ -237,6 +242,20 @@ class ModelBuilder:
                     SourceTableDef(
                         table_name=table.physical_table_name,
                         table_type=table.table_type,
+                        generate_stage=table.generate_stage,
+                        reads=[
+                            SourceTableRef(
+                                source_system=read.source_system.name,
+                                table_name=read.physical_table_name,
+                            )
+                            for read in sorted(
+                                table.reads.all(),
+                                key=lambda t: (
+                                    t.source_system.name,
+                                    t.physical_table_name,
+                                ),
+                            )
+                        ],
                         alias=table.alias,
                         record_source=table.record_source_value,
                         static_part_of_record_source=(
@@ -512,13 +531,15 @@ class ModelBuilder:
 
     def _build_stages(self) -> list[StageDefinition]:
         """
-        Build stage definitions for all source tables.
+        Build stage definitions for the source tables that get one.
 
         For each source table, aggregates all hashkeys that need to be
         computed from hubs (and future: links) that use this source,
         plus hashdiffs from satellites.
 
-        A pre-stage's stage reads the pre-stage model with ``ref()``.
+        A pre-stage's stage reads the pre-stage model with ``ref()``. A table
+        whose ``generate_stage`` is off gets none: it is only declared (spec
+        D37); validation refuses an entity loading from it.
 
         Returns:
             List of stage definitions with hashkey and hashdiff calculations
@@ -526,7 +547,7 @@ class ModelBuilder:
         from engine.models import SourceTable
 
         source_tables = list(
-            SourceTable.objects.filter(project=self.project)
+            SourceTable.objects.filter(project=self.project, generate_stage=True)
             .select_related("source_system")
             .prefetch_related("columns", "derived_columns")
         )

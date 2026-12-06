@@ -235,14 +235,15 @@ class SourceTableAdmin(GeneratedModelsMixin, ProjectFieldsMixin, admin.ModelAdmi
     list_display = [
         "physical_table_name",
         "table_type",
+        "generate_stage",
         "alias",
         "source_system",
         "project",
     ]
-    list_filter = ["table_type", "source_system", "project"]
+    list_filter = ["table_type", "generate_stage", "source_system", "project"]
     search_fields = ["physical_table_name", "alias"]
     readonly_fields = ["source_table_id"]
-    autocomplete_fields = ["project", "source_system"]
+    autocomplete_fields = ["project", "source_system", "reads"]
     fieldsets = [
         (
             None,
@@ -253,6 +254,8 @@ class SourceTableAdmin(GeneratedModelsMixin, ProjectFieldsMixin, admin.ModelAdmi
                     "source_system",
                     "physical_table_name",
                     "table_type",
+                    "generate_stage",
+                    "reads",
                     "alias",
                     "description",
                 ]

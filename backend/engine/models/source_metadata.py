@@ -161,6 +161,10 @@ class SourceTable(models.Model):
     stage reads it with ``ref()``. Columns, mappings, derived columns and
     prejoins work on both alike.
 
+    Every table gets a stage unless ``generate_stage`` is off: a table only
+    declared, such as a dbt source only a pre-stage reads (``reads`` records
+    which), stays in sources.yml without a stage.
+
     Includes Data Vault-specific configuration such as record source values
     and load date expressions.
     """
@@ -206,6 +210,26 @@ class SourceTable(models.Model):
             "physical: a table of the source system, read as a dbt source. "
             "prestage: a dbt model of the project that prepares data for the "
             "stage; the dbt project maintains it"
+        ),
+    )
+
+    generate_stage = models.BooleanField(
+        default=True,
+        help_text=(
+            "Whether generation writes a stage for the table. Off: the table is "
+            "only declared (sources.yml for a physical table), e.g. a dbt source "
+            "only a pre-stage or a prejoin reads. Nothing may load from it then"
+        ),
+    )
+
+    reads = models.ManyToManyField(
+        "self",
+        symmetrical=False,
+        related_name="read_by",
+        blank=True,
+        help_text=(
+            "For a pre-stage: the source tables its model reads, directly or "
+            "through other models of the dbt project (lineage)"
         ),
     )
 

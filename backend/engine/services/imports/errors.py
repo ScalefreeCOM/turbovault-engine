@@ -85,6 +85,7 @@ class Code:
     DBT_LINK_HUB_AMBIGUOUS = "dbt.link_hub_ambiguous"
     DBT_SETTING_SUGGESTED = "dbt.setting_suggested"
     DBT_PRESTAGE_MAINTAINED_IN_DBT = "dbt.prestage_maintained_in_dbt"
+    DBT_SOURCES_WITHOUT_STAGE = "dbt.sources_without_stage"
     DBT_HASH_INPUTS_DIFFER = "dbt.hash_inputs_differ"
     DBT_COLUMN_UNKNOWN = "dbt.column_unknown"
     DBT_RESOURCE_NOT_IMPORTED = "dbt.resource_not_imported"

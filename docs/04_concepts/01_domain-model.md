@@ -114,6 +114,8 @@ prepares data for its stage (see [Pre-stages](#35-pre-stages)).
 | source_system_id             | identifier | ✓ (FK)  | FK to `source_system.source_system_id`.                           |
 | physical_table_name          | string     | ✓       | Physical name of the table in the source system (e.g.`CUSTOMER`). For a pre-stage, the name its model and stage are named after. |
 | table_type                   | string     | ✓       | `physical` (default): a table of the source system, read as a dbt source. `prestage`: a model of the dbt project, read with `ref()`; the dbt project maintains it. |
+| generate_stage               | boolean    | ✓       | Whether generation writes a stage for the table (default on). Off: the table is only declared, in `sources.yml`, e.g. a dbt source only a pre-stage or a prejoin reads; nothing may load from it. |
+| reads                        | relation   |          | For a pre-stage: the source tables its model reads, directly or through other models of the dbt project (lineage). The other side is `read_by`. |
 | alias                        | string     |          | Optional alias used in generated code/dbt models.                   |
 | record_source_value          | string     |          | The stage's `rsrc`: a column name, SQL, or fixed text after a `!` (e.g. `!CRM`). Empty inherits (see below). |
 | static_part_of_record_source | string     |          | The part of the record source that stays the same across loads, as an SQL `LIKE` pattern (e.g. `SAP/Accounts/%`). Written as the `rsrc_static` of the hubs and links the table loads. Empty inherits. |
@@ -252,6 +254,10 @@ needs a model of its own before the stage. That is a pre-stage: a
 The model belongs to the dbt project and its developers, not to TurboVault:
 TurboVault stores no SQL for it and generates no file. A pre-stage only
 describes the model's output, so the Raw Vault can be mapped onto it.
+
+The source tables the model reads are the pre-stage's `reads`. Without a stage
+of their own (`generate_stage` off), they stay declared in `sources.yml`, so
+the model's `source()` calls resolve.
 
 A pre-stage is a source table in every other respect. It belongs to a source
 system, has columns (the model's output, declared like any table's), a record

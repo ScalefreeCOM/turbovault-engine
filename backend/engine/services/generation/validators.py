@@ -161,6 +161,9 @@ def validate_export(
     for stage in project_export.stages:
         result.merge(_validate_stage(stage))
 
+    # Entities load from stages: not from a table whose stage is off
+    result.merge(_validate_loaded_stages(project_export))
+
     # Validate hubs
     for hub in project_export.hubs:
         result.merge(_validate_hub(hub))
@@ -351,6 +354,57 @@ def _validate_source(source: SourceDefinition) -> ValidationResult:
             code="SRC_002",
         )
 
+    return result
+
+
+def _validate_loaded_stages(project_export: ProjectExport) -> ValidationResult:
+    """Hubs, Links and Satellites loading from a table without a stage.
+
+    A table whose ``generate_stage`` is off gets no stage (spec D37), so
+    nothing can load from it: its stage name is among no stage of the export.
+    One error per entity and table.
+    """
+    result = ValidationResult()
+    staged = {stage.stage_name for stage in project_export.stages}
+    loads: list[tuple[str, str, str, str, str]] = []
+    for hub in project_export.hubs:
+        loads += [
+            ("hub", hub.hub_name, s.source_system, s.source_table, s.stage_name)
+            for s in hub.source_tables
+        ]
+    for link in project_export.links:
+        loads += [
+            ("link", link.link_name, s.source_system, s.source_table, s.stage_name)
+            for s in link.source_tables
+        ]
+    for sat in project_export.satellites:
+        loads.append(
+            (
+                "satellite",
+                sat.satellite_name,
+                sat.source_system,
+                sat.source_table,
+                sat.stage_name,
+            )
+        )
+    seen: set[tuple[str, str, str, str]] = set()
+    for entity_type, name, system, table, stage_name in loads:
+        key = (entity_type, name, system, table)
+        if not stage_name or stage_name in staged or key in seen:
+            continue
+        seen.add(key)
+        label = {"hub": "Hub", "link": "Link", "satellite": "Satellite"}[entity_type]
+        result.add_error(
+            entity_type=entity_type,
+            entity_name=name,
+            field="source_table",
+            message=(
+                f"{label} '{name}' loads from '{system}.{table}', which has no "
+                "stage: turn on the table's stage, or load the "
+                f"{label} from another table"
+            ),
+            code="validate.stage.not_generated",
+        )
     return result
 
 

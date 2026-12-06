@@ -43,6 +43,7 @@ section is completed when the Engine change lands). Items 1–3 were released in
 | 31 | [Business Vault left out; groups below kind folders; source systems by name](#31-business-vault-left-out-groups-below-kind-folders-source-systems-by-name) | In review | Two dbt import options; source systems unique by name instead of by schema (Studio's checks, messages); copy for `dbt.models_left_out`; a minor Engine release (0.26.0) |
 | 32 | [Link Hubs by relationships tests; Data Vault models without datavault4dbt; dispatch](#32-link-hubs-by-relationships-tests-data-vault-models-without-datavault4dbt-dispatch) | In review | A project setting (`datavault4dbt_dispatch`, a list); copy for `dbt.entity_not_datavault4dbt` and `dbt.macros_overridden` |
 | 33 | [Generating into an existing dbt project: issue #248](#33-generating-into-an-existing-dbt-project-issue-248) | In review | Read file paths from `IssueLocation.paths`; drop the workarounds for record paths and selection runs |
+| 34 | [Source tables without a stage; what a pre-stage reads](#34-source-tables-without-a-stage-what-a-pre-stage-reads) | In review | A per-table switch "Generate a stage"; show a pre-stage's sources and a source's pre-stages; copy for `dbt.sources_without_stage` and `validate.stage.not_generated`; a migration |
 
 Background for items 4–23, 27–28 and 30–32: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
@@ -102,7 +103,8 @@ Behaviour to explain in the UI:
 - **Generate into the dbt project.** The stage's `ref()` only resolves in the dbt project that contains the
   model; anywhere else dbt fails to compile it. Every dbt generation warns once per pre-stage.
 - **Inputs keep their stages.** TurboVault doesn't know what the model reads, so every table gets its stage,
-  including the tables only the model reads.
+  including the tables only the model reads. (Until item 34: a table can now go without a stage, and a
+  pre-stage records what it reads.)
 - **Prejoins onto a pre-stage** read the model with `ref_model`.
 - **Views or tables only.** datavault4dbt's stage reads its input's columns from the database, where an
   ephemeral model doesn't exist. The model's materialization is the dbt project's business; TurboVault no
@@ -1466,3 +1468,52 @@ files), so it stays as it is.
 - Drop the workarounds: ignoring record paths outside the folder, and reporting no stale files on selection runs.
   The Engine does both now.
 
+## 34. Source tables without a stage; what a pre-stage reads
+
+**Status:** In review. Testers importing real dbt projects lost the dbt sources their pre-stages read: Studio
+didn't show them, and the generated sources.yml left them out, so the pre-stage's `source()` calls failed. Spec
+D37 supersedes D16.
+
+### Data model (migration `0031_source_table_generate_stage_and_reads`)
+
+| Model / field | Type | Default | Notes |
+|---------------|------|---------|-------|
+| `SourceTable.generate_stage` | boolean | `True` | Off: generation writes no stage for the table; it is only declared (sources.yml for a physical table). Existing tables keep their stage. |
+| `SourceTable.reads` | many-to-many to `SourceTable` (`related_name="read_by"`) | empty | For a pre-stage: the source tables its model reads, directly or through other models of the dbt project. |
+
+### Generation
+
+- A table whose stage is off gets no stage, in dbt and SQLMesh output. A physical one stays in sources.yml.
+- A Hub, Link or Satellite loading from such a table fails validation: new error `validate.stage.not_generated`
+  (`entity` the entity, `location.field` `source_table`), "Hub 'X' loads from 'CRM.ADDRESS', which has no
+  stage: turn on the table's stage, or load the Hub from another table".
+- A pre-stage whose stage is off still has its model name, so prejoins can read it with `ref()`.
+
+### dbt import
+
+- Every source the root project declares (outside the excluded folders) is imported. One no stage reads gets
+  `generate_stage` off: a pre-stage's or a prejoin's input, or a source only other models read. New info
+  `dbt.sources_without_stage` lists them (up to 10). Before, only sources a stage read were imported, and a
+  source only a prejoin read got a stage the dbt project never had.
+- Each pre-stage gets `reads`: the project's dbt sources upstream of its model (not a package's).
+- A pre-stage the naming pattern would give a dbt source's name (`pstg__crm__address` reading
+  `source('crm', 'address')` becomes table `address`) is named after its model instead, `pstg__crm__address`.
+  Its stage keeps the dbt project's model name. **Projects imported before:** importing again turns the old
+  pre-stage table `address` into the stage-less dbt source and creates the pre-stage `pstg__crm__address`, whose
+  stage the Data Vault now loads from.
+
+### JSON export and import
+
+`sources[].tables[]` has `generate_stage` (boolean) and `reads` (a list of `{source_system, table_name}`). The
+import writes a pre-stage after the tables it reads, and leaves out of `reads` a table it doesn't import. An
+export from before leaves both unchanged. Excel, SQLite, IRiS and catalog imports leave them unchanged too.
+
+### Studio
+
+- A switch "Generate a stage" on a source table (off: "Declared only, no stage"), and a note on the tables lists.
+- On a pre-stage, the tables it reads; on a source table, the pre-stages reading it.
+- Mapping an entity onto a table without a stage: turn the stage on, or refuse it (else generation fails with
+  `validate.stage.not_generated`).
+- Copy for `dbt.sources_without_stage` and `validate.stage.not_generated`.
+- Change reports of imports: `reads` changes are recorded as members added and removed (path
+  `reads/<system>.<table>`), and `generate_stage` as a field change.

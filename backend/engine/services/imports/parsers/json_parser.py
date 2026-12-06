@@ -263,6 +263,15 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
             if "table_type" in table_def.model_fields_set:
                 table.table_type = table_def.table_type
                 model.describes_prestages = True
+            # Exports from before stage-less tables and lineage existed don't
+            # carry them; the table then keeps what it has.
+            if "generate_stage" in table_def.model_fields_set:
+                table.generate_stage = table_def.generate_stage
+            if "reads" in table_def.model_fields_set:
+                table.reads = [
+                    f"{read.source_system}|{read.table_name}"
+                    for read in table_def.reads
+                ]
             for col in table_def.columns:
                 table.columns[col.column_name.lower()] = DSourceColumn(
                     name=col.column_name,

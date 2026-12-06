@@ -105,6 +105,15 @@ def _build(name: str) -> Project:
     ModelOutput.objects.create(
         source_table=address, kind="prestage", model_name="prep_crm_address"
     )
+    # The dbt source the pre-stage's model reads: declared, without a stage
+    address_raw = SourceTable.objects.create(
+        project=project,
+        source_system=crm,
+        physical_table_name="ADDRESS_RAW",
+        generate_stage=False,
+    )
+    _column(address_raw, "CUSTOMER_ID")
+    address.reads.add(address_raw)
     nation = SourceTable.objects.create(
         project=project, source_system=crm, physical_table_name="NATION"
     )
@@ -313,11 +322,13 @@ def _stored(project: Project) -> dict[str, Any]:
             **_values(
                 table,
                 "table_type",
+                "generate_stage",
                 "include_source_columns",
                 "enable_ghost_records",
                 "sequence_column",
                 "delivery_method",
             ),
+            "reads": sorted(read.physical_table_name for read in table.reads.all()),
             "columns": {
                 column.source_column_physical_name: column.is_missing
                 for column in table.columns.all()
@@ -535,6 +546,8 @@ def test_an_older_export_leaves_the_stored_settings_alone(tmp_path):
             "sequence_column",
             "delivery_method",
             "generation_config",
+            "generate_stage",
+            "reads",
         ),
         "columns": ("is_missing",),
         "hubs": ("disable_hwm", "effectivity_options", "generation_config"),

@@ -45,7 +45,7 @@ package-specific part separate so an AutomateDV adapter can be added.
 | D13 | Also implemented (§9.6): `additional_columns`, `disable_hwm`, `source_is_single_batch` (as a delivery method, #468), `union_strategy` (written when set), snapshot control `end_date` / `sdts_alias`, effectivity Satellites on Links, PIT `snapshot_optimization` (stored; written only when set). Hash diff `exclude_columns`: lenient. | 2026-11-13 |
 | D14 | Output attributes store a model's **folder** only: the file name is the model name. | 2026-11-13 |
 | D15 | Phases 0–5 are one branch and one pull request. The GitHub issues aren't changed for now. | 2026-11-13 |
-| D16 | Tables only a pre-stage's model reads needn't be in TurboVault: they belong to the dbt project. Every table in TurboVault gets its stage; the import doesn't create tables only upstream models read. | 2026-11-13 |
+| D16 | ~~Tables only a pre-stage's model reads needn't be in TurboVault: they belong to the dbt project. Every table in TurboVault gets its stage; the import doesn't create tables only upstream models read.~~ Superseded by D37. | 2026-11-13 |
 | D17 | **Generating into an existing dbt project** (§9.7). Generating into an empty folder always gives a complete project, also for an imported one. In an existing dbt project TurboVault doesn't write `dbt_project.yml` and `packages.yml` and reports what its models need. Sources and model YAML are written by default; an option (off by default) skips writing sources, and a final check reports models and sources the project defines twice. TurboVault records the files it generates; files it no longer generates are reported, and deleted only on request. | 2026-11-13 |
 | D18 | The configured dbt project folder (D11) is `dbt_project.path` in the project's `config.yml` (the per-project settings; `turbovault.yml` holds the workspace's). `output.dbt_project_dir` stays for generating a separate project. | 2026-11-13 |
 | D19 | Custom models (Phase 6, #461) are postponed: the first release of the dbt import doesn't include them. Models downstream of the Data Vault stay in the dbt project and are reported. | 2026-11-13 |
@@ -66,6 +66,7 @@ package-specific part separate so an AutomateDV adapter can be added.
 | D34 | **A link's relationships tests name its Hubs.** A foreign hash key that matches no Hub's hash key, or several, takes the Hub the link's `relationships` test on that column names (`to: ref('customer_h')`). With such a test nothing is guessed: before, a key naming no Hub could be taken for the one Hub the link already references, which made a link to two Hubs a self-link. A tested model that isn't an imported Hub still leaves the link out, now with the reason. | 2026-11-30 |
 | D35 | **Data Vault models built without datavault4dbt are warned about.** A model without a Data Vault call that sits among the Data Vault (in a folder with Hubs, Links, Satellites, PITs or reference tables built with datavault4dbt, or read by one) gets `dbt.entity_not_datavault4dbt` (warning) instead of `dbt.model_not_mapped` (info). It isn't imported. | 2026-11-30 |
 | D36 | **datavault4dbt's macros dispatch to the packages a project names.** dbt searches the root project before an installed package's namespace by itself (dbt 1.12), so a project's own versions of datavault4dbt's macros apply when generating into it. A package of its own needs `dispatch:`: the setting `datavault4dbt_dispatch` lists the packages searched before datavault4dbt and writes the dispatch. The import suggests it from the project's dispatch and reports the project's own versions (`dbt.macros_overridden`). | 2026-11-30 |
+| D37 | **Every source the project declares is imported; a table no stage reads gets none.** Testers' projects lost the sources their pre-stages read: Studio didn't show them, and TurboVault's sources.yml left them out. A source table now has `generate_stage` (on by default): off, it is only declared, in sources.yml, and validation refuses an entity loading from it (`validate.stage.not_generated`). The import declares every source of the root project outside the excluded folders, without a stage unless a stage reads it (`dbt.sources_without_stage`), and records what each pre-stage's model reads, directly or through other models (`SourceTable.reads`). A pre-stage the naming pattern would give a dbt source's name is named after its model. | 2026-12-06 |
 
 ---
 
@@ -258,8 +259,9 @@ Manifest size and render time per model are limited and documented (Phase 7 meas
 
 Each dbt source (`source_name`) becomes a source system (schema, database, description), each source
 table a source table (`identifier` or `name`, description), with columns and types from the catalog,
-else the YAML. Only sources a stage reads are imported. When every table of a system shares the record
-source or load date, it is set on the system (value inheritance).
+else the YAML. Every source the root project declares is imported (D37; until then only the sources a
+stage read). When every table of a system shares the record source or load date, it is set on the system
+(value inheritance).
 
 As implemented (4b-1):
 
@@ -277,7 +279,15 @@ As implemented (4b-1):
 - A model without a Data Vault call that a stage reads becomes a **pre-stage**: a source table of type
   `prestage` under the model's original name (§9.1), in the source system of the sources it reads
   (lineage), else one named after its folder. Its SQL stays in the dbt project (D9).
-- Models further upstream aren't imported: only what a stage reads matters to TurboVault.
+- Models further upstream aren't imported: only what a stage reads matters to TurboVault. The dbt sources a
+  pre-stage's model reads, directly or through such models, are its lineage (`SourceTable.reads`, D37): the
+  project's sources only, not a package's.
+- A source table no stage reads (a pre-stage's or a prejoin's input, or one only other models read) gets
+  no stage (`generate_stage` off, D37). It is still declared in sources.yml. One info issue lists them
+  (`dbt.sources_without_stage`).
+- A pre-stage the prestage naming pattern would give the name of a dbt source of its system (the source
+  it prepares, typically: `pstg__crm__address` reading `source('crm', 'address')`) is named after its model
+  instead, and its stage keeps its own model name (D37).
 - A stage reading a **seed**, a **dbt snapshot** or a **model of another package/project** gets a
   pre-stage the same way. Seed data stays in the repo.
 - Columns: the catalog's columns of the model, else its YAML columns.
@@ -587,8 +597,9 @@ As implemented:
   - `write.record_entry_ignored`, for a record entry that is absolute or leads outside the folder: the
     record is a committed file of the project, so such an entry is never read or deleted (issue #248);
   - `write.files_replaced`, for the project's files TurboVault replaced the first time;
-  - `write.sources_kept`, when a replaced sources file declared tables TurboVault doesn't generate. Those are
-    tables only the project's own models read (D16), and they stay in `<file>__kept.yml`;
+  - `write.sources_kept`, when a replaced sources file declared tables TurboVault doesn't generate, and they
+    stay in `<file>__kept.yml`. Since D37 the import declares every source of the project itself, so this
+    keeps what the project gained since, a package's sources, and those of projects imported before D37;
   - `write.model_defined_twice` and `write.source_defined_twice`, for model files, model YAML and source
     tables found elsewhere under the model paths. Only YAML files with a `name:` TurboVault wrote are
     parsed;
@@ -737,7 +748,7 @@ Studio integration notes.
 
 Resolved: output attributes in one table with explicit foreign keys; missing columns as source columns
 flagged `is_missing`; descriptions and tags imported by default, with an option to skip them (D7). Tables
-only pre-stages read (D16), generating into an existing dbt project (D17), the dbt project folder option
+only pre-stages read (D16, superseded by D37), generating into an existing dbt project (D17), the dbt project folder option
 (D18), custom models (D19).
 
 None open.

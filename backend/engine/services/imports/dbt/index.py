@@ -378,6 +378,17 @@ class ProjectIndex:
         (unique ids)."""
         return list(self._relationships.get((unique_id, column.lower()), []))
 
+    def project_sources(self) -> list[dict[str, Any]]:
+        """The source tables the root project declares, outside the excluded
+        folders; a package's sources are the package's to declare."""
+        root = self.artifacts.project_name
+        return [
+            node
+            for node in self._sources.values()
+            if node.get("package_name") == root
+            and self._excluded_folder(str(node.get("original_file_path") or "")) is None
+        ]
+
     def upstream_sources(self, unique_id: str) -> list[dict[str, Any]]:
         """The source tables a node reads, directly or through other nodes.
 
