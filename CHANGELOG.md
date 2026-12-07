@@ -5,6 +5,21 @@ All notable changes to TurboVault Engine will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.26.0...turbovault-engine-v0.27.0) (2026-12-07)
+
+
+### Features
+
+* **generation:** switch a model's YAML file off, per kind of model or per model ([0395be4](https://github.com/ScalefreeCOM/turbovault-engine/commit/0395be4c03378204e226974ce5c0e5fd8e01d82d))
+* **import:** declare every dbt source, also those only pre-stages read ([#255](https://github.com/ScalefreeCOM/turbovault-engine/issues/255)) ([ade42e1](https://github.com/ScalefreeCOM/turbovault-engine/commit/ade42e1c553118aa3dae654e9e8840e500bc0fef))
+
+
+### Bug Fixes
+
+* **cli:** generate best-effort by default, with --on-error as import takes it ([0395be4](https://github.com/ScalefreeCOM/turbovault-engine/commit/0395be4c03378204e226974ce5c0e5fd8e01d82d))
+* **generation:** name a Hub source's keys only where its stage names them differently ([0395be4](https://github.com/ScalefreeCOM/turbovault-engine/commit/0395be4c03378204e226974ce5c0e5fd8e01d82d))
+* **generation:** write LF line endings and POSIX config paths on Windows ([#251](https://github.com/ScalefreeCOM/turbovault-engine/issues/251)) ([585a1c6](https://github.com/ScalefreeCOM/turbovault-engine/commit/585a1c667fceb9ead77038ff66c885de246080bf))
+
 ## [0.26.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.25.0...turbovault-engine-v0.26.0) (2026-12-01)
 
 
