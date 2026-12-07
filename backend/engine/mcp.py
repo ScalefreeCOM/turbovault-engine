@@ -596,7 +596,7 @@ class TurboVaultToolset(MCPToolset):
         self,
         project_name: str,
         output_path: str | None = None,
-        mode: str = "strict",
+        mode: str = "lenient",
         dry_run: bool = False,
     ) -> dict:
         """
@@ -605,7 +605,8 @@ class TurboVaultToolset(MCPToolset):
         Args:
             project_name: Name of the project to generate.
             output_path: Absolute path for output directory (uses project default if omitted).
-            mode: Validation mode — 'strict' (stop on error) or 'lenient' (skip invalid).
+            mode: 'lenient' (default): generate what's valid and report the rest;
+                'strict': stop when validation finds an error.
             dry_run: If true, validate only — no files written. Returns counts and issues.
 
         Returns generation report with file counts, errors, and output path.

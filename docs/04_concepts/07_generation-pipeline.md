@@ -382,6 +382,17 @@ default tags, which the project setting `add_default_tags` turns off. With
 nothing stored, the block is exactly the one written before model outputs
 existed.
 
+**YAML files.** Every model gets its `.yml` file (description, columns,
+tests) unless the project turns its kind off (`output.model_yaml`, e.g.
+`{satellite_v1: false}`; the kinds are those of model outputs, without
+`prestage`) or the model's own setting does (`ModelOutput.generate_yaml`,
+which wins). A model without its YAML gets no "YAML file is missing" warning.
+
+**Source models of a Hub.** A source's `bk_columns` (a Reference Hub's
+`ref_keys`) are written only where its stage names the keys differently from
+the Hub: datavault4dbt takes the Hub's `business_keys` (`ref_keys`) for a
+source that names none.
+
 **Tests.** YAML templates write each model's `data_tests:` inside
 `[% if generate_tests %]`, the project's `output.generate_tests` setting
 (default on). A Satellite's v1 view has none of its own: it repeats its v0
@@ -391,7 +402,7 @@ sources file.
 
 > **Workspace copies of the templates.** A workspace copies the bundled
 > templates into its database once, and those copies win. Migrations `0020`,
-> `0027`, `0028` and `0029` replace unedited copies of earlier bundled versions
+> `0027`, `0028`, `0029` and `0032` replace unedited copies of earlier bundled versions
 > with the current ones. An edited copy keeps its fixed `config()` block and `_v0`/`_v1`
 > names: it works for models without stored settings, and generation reports
 > `render.template_outdated` on a model whose stored settings or name it

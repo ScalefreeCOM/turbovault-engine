@@ -68,6 +68,8 @@ class DModelOutput:
     materialized: str | None = None
     tags: list[str] | None = None
     config: dict[str, Any] | None = None
+    # None: the project's setting for the model's kind
+    generate_yaml: bool | None = None
 
 
 # ---------------------------------------------------------------------------

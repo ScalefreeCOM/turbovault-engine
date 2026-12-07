@@ -61,6 +61,13 @@ class ModelOutputDef(BaseModel):
     config: dict[str, Any] | None = Field(
         None, description="Further config() keys, written as they are"
     )
+    generate_yaml: bool | None = Field(
+        None,
+        description=(
+            "Whether the model gets its .yml file; None: the project's setting "
+            "for its kind"
+        ),
+    )
 
     def settings(self) -> dict[str, Any]:
         """The stored config() settings, without empty values."""
@@ -133,6 +140,13 @@ class ModelOutputAttributes(BaseModel):
             'Further config() settings by key, e.g. {"unique_key": "hk"}. '
             "Keys with their own attribute (materialized, alias, schema, "
             "database, tags) are not allowed"
+        ),
+    )
+    generate_yaml: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the model gets its .yml file (description, columns, tests); "
+            "unset: the project's setting for its kind"
         ),
     )
 

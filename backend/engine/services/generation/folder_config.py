@@ -315,6 +315,10 @@ class GenerationConfig:
             "[[ satellite_name ]]", entity_name
         )
 
+    # Whether the models of a kind get their .yml file; a kind left out does
+    # (a model's own ModelOutput.generate_yaml wins)
+    model_yaml: dict[str, bool] = field(default_factory=dict)
+
     # Validation mode
     mode: Literal["strict", "lenient"] = "strict"
     skip_validation: bool = False

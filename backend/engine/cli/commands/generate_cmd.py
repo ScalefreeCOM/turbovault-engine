@@ -1,8 +1,8 @@
 """
 `turbovault generate` — run the generation pipeline.
 
-Supports dbt / sqlmesh / json / dbml output types, strict/lenient
-validation with best-effort/fail-fast error handling, `--dry-run` for
+Supports dbt / sqlmesh / json / dbml output types, best-effort / fail-fast
+error handling (`--on-error`, like `turbovault import`), `--dry-run` for
 preview, and selective generation via `--include-type` / `--exclude-type`
 / `--include-group` / `--exclude-group` / `--only TYPE:NAME`.
 
@@ -63,14 +63,25 @@ def generate(
             help="Export type: dbt | json | dbml (interactive if omitted)",
         ),
     ] = None,
-    mode: Annotated[
+    on_error: Annotated[
         str,
+        typer.Option(
+            "--on-error",
+            help=(
+                "best-effort (default): generate what's valid and report the "
+                "rest | fail-fast: stop at the first error"
+            ),
+        ),
+    ] = "best-effort",
+    mode: Annotated[
+        str | None,
         typer.Option(
             "--mode",
             "-m",
-            help="Error strategy: strict (fail_fast) or lenient (best_effort)",
+            hidden=True,
+            help="Deprecated: use --on-error. strict = fail-fast, lenient = best-effort",
         ),
-    ] = "strict",
+    ] = None,
     skip_validation: Annotated[
         bool,
         typer.Option("--skip-validation", help="Skip pre-generation validation"),
@@ -245,7 +256,7 @@ def generate(
         write_project_files = _project_files_choice(project, output_path)
 
     options = GenerationOptions(
-        error_strategy="fail_fast" if mode == "strict" else "best_effort",
+        error_strategy=_error_strategy(on_error, mode),
         dry_run=dry_run,
         skip_validation=skip_validation,
         create_zip=create_zip,
@@ -298,6 +309,39 @@ def generate(
 # ---------------------------------------------------------------------------
 # Resolution helpers
 # ---------------------------------------------------------------------------
+
+
+# --on-error values (and the deprecated --mode's), as the import command takes them
+_ERROR_STRATEGIES = {
+    "best-effort": "best_effort",
+    "best_effort": "best_effort",
+    "fail-fast": "fail_fast",
+    "fail_fast": "fail_fast",
+}
+_DEPRECATED_MODES = {"lenient": "best_effort", "strict": "fail_fast"}
+
+
+def _error_strategy(on_error: str, mode: str | None) -> str:
+    """The error strategy --on-error names, or the deprecated --mode."""
+    if mode is not None:
+        strategy = _DEPRECATED_MODES.get(mode.lower())
+        if strategy is None:
+            raise typer.BadParameter(
+                f"Unknown mode '{mode}'. Use --on-error best-effort or fail-fast.",
+                param_hint="--mode",
+            )
+        console.print(
+            "[yellow]--mode is deprecated: use --on-error "
+            f"{strategy.replace('_', '-')}.[/yellow]"
+        )
+        return strategy
+    strategy = _ERROR_STRATEGIES.get(on_error.lower())
+    if strategy is None:
+        raise typer.BadParameter(
+            f"Unknown error strategy '{on_error}'. Use best-effort or fail-fast.",
+            param_hint="--on-error",
+        )
+    return strategy
 
 
 def _resolve_project(project_name: str | None):

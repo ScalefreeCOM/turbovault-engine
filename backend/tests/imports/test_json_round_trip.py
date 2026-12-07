@@ -94,6 +94,7 @@ def _build(name: str) -> Project:
         materialized="view",
         tags=["crm"],
         config={"on_schema_change": "sync_all_columns"},
+        generate_yaml=False,
     )
     address = SourceTable.objects.create(
         project=project,
@@ -287,6 +288,7 @@ _OUTPUT_FIELDS = (
     "materialized",
     "tags",
     "config",
+    "generate_yaml",
 )
 
 
@@ -505,6 +507,7 @@ def test_the_export_carries_the_stored_values_not_the_derived_ones():
                 "materialized": "view",
                 "tags": ["crm"],
                 "custom_config_json": {"on_schema_change": "sync_all_columns"},
+                "generate_yaml": False,
             }
         }
     }

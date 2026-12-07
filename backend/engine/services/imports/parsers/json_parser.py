@@ -170,6 +170,7 @@ def _output(kind: str, attributes: ModelOutputAttributes) -> DModelOutput:
             if attributes.custom_config_json
             else None
         ),
+        generate_yaml=attributes.generate_yaml,
     )
 
 

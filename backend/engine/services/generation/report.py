@@ -97,6 +97,9 @@ class GenerationReport:
     errors: list[GenerationError] = field(default_factory=list)
     warnings: list[GenerationWarning] = field(default_factory=list)
     skipped: list[SkippedEntity] = field(default_factory=list)
+    # Models whose YAML file is off (model_yaml, a model's generate_yaml):
+    # no "YAML file is missing" warning for them
+    without_yaml: set[str] = field(default_factory=set)
 
     @property
     def total_files(self) -> int:
@@ -194,7 +197,7 @@ class GenerationReport:
             if sql_file.entity_type == "project":
                 continue
 
-            if entity_name not in yaml_files:
+            if entity_name not in yaml_files and entity_name not in self.without_yaml:
                 self.add_warning(
                     entity_type=sql_file.entity_type,
                     entity_name=entity_name,

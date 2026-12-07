@@ -543,6 +543,7 @@ class _Executor:
                 # An empty list is a model without tags; None its default tags.
                 "tags": list(d.tags) if d.tags is not None else None,
                 "config": dict(d.config) if d.config else None,
+                "generate_yaml": d.generate_yaml,
             }
             current = existing.get(kind)
             candidate = ModelOutput(

@@ -241,6 +241,14 @@ class ModelOutput(models.Model):
             "post_hook, on_schema_change)"
         ),
     )
+    generate_yaml = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Whether the model gets its .yml file (description, columns, "
+            "tests). Empty: the project's setting for its kind (model_yaml)"
+        ),
+    )
 
     created_at = models.DateTimeField(
         auto_now_add=True, help_text="Timestamp when the model output was created"

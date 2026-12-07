@@ -364,6 +364,7 @@ def _stored_fields(row: Any) -> tuple[str, ...]:
         "materialized",
         "tags",
         "config",
+        "generate_yaml",
     )
     return tuple(name for name in names if getattr(row, name) not in (None, "", {}))
 

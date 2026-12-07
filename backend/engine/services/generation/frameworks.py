@@ -99,6 +99,7 @@ DBT_ONLY_SETTINGS: frozenset[str] = frozenset(
         "global_vars",
         "export_sources",
         "generate_tests",
+        "model_yaml",
         "generate_profiles_yml",
         "profiles",
         # Where models go and how dbt builds them

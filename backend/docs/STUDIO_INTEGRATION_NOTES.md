@@ -44,6 +44,7 @@ section is completed when the Engine change lands). Items 1–3 were released in
 | 32 | [Link Hubs by relationships tests; Data Vault models without datavault4dbt; dispatch](#32-link-hubs-by-relationships-tests-data-vault-models-without-datavault4dbt-dispatch) | In review | A project setting (`datavault4dbt_dispatch`, a list); copy for `dbt.entity_not_datavault4dbt` and `dbt.macros_overridden` |
 | 33 | [Generating into an existing dbt project: issue #248](#33-generating-into-an-existing-dbt-project-issue-248) | In review | Read file paths from `IssueLocation.paths`; drop the workarounds for record paths and selection runs |
 | 34 | [Source tables without a stage; what a pre-stage reads](#34-source-tables-without-a-stage-what-a-pre-stage-reads) | In review | A per-table switch "Generate a stage"; show a pre-stage's sources and a source's pre-stages; copy for `dbt.sources_without_stage` and `validate.stage.not_generated`; a migration |
+| 35 | [Model YAML switch; Hub sources without repeated keys; generate --on-error](#35-model-yaml-switch-hub-sources-without-repeated-keys-generate---on-error) | In review | A project setting per model kind and a field per model ("Generate YAML"); migrations 0032 and 0033 |
 
 Background for items 4–23, 27–28 and 30–32: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
@@ -1517,3 +1518,41 @@ export from before leaves both unchanged. Excel, SQLite, IRiS and catalog import
 - Copy for `dbt.sources_without_stage` and `validate.stage.not_generated`.
 - Change reports of imports: `reads` changes are recorded as members added and removed (path
   `reads/<system>.<table>`), and `generate_stage` as a field change.
+
+## 35. Model YAML switch; Hub sources without repeated keys; generate --on-error
+
+**Status:** In review.
+
+### Whether a model gets its YAML file
+
+- **Project setting** `model_yaml` (runtime config; `output.model_yaml` in `config.yml`): a mapping from model
+  kind to boolean. The kinds are those of `ModelOutput.Kind` without `prestage`: `stage`, `hub`, `link`,
+  `satellite_v0`, `satellite_v1`, `effectivity_satellite`, `record_tracking_satellite`, `pit`,
+  `reference_table`, `snapshot_control_v0`, `snapshot_control_v1`. A kind left out gets its YAML. Listed in
+  `DBT_ONLY_SETTINGS` (SQLMesh models have no YAML).
+- **Per model** `ModelOutput.generate_yaml` (nullable boolean, migration `0033_model_output_generate_yaml`):
+  empty follows the project's setting for the model's kind; set, it wins. It counts as a stored field: the
+  model listing (`generated_models`) reports it in `stored`, and a row whose only stored value is
+  `generate_yaml` is a real row.
+- JSON export and import: `generation_config.dbt.<kind>.generate_yaml`.
+- A model without its YAML has no description, columns or tests in the generated project, and gets no
+  `render.template_not_found` ("YAML file is missing") warning.
+
+### Hub sources without repeated keys (generated output changes)
+
+The bundled Hub and Reference Hub templates write a source's `bk_columns` (`ref_keys`) only where its stage
+names the keys differently from the Hub. datavault4dbt takes the Hub's `business_keys` (`ref_keys`) for a
+source that names none, so the models do the same with less YAML. Migration
+`0032_refresh_templates_hub_source_keys` refreshes unedited workspace copies of the previous Hub templates. A
+workspace's own Hub template keeps its behaviour.
+
+### `turbovault generate --on-error`
+
+`--on-error best-effort|fail-fast` (default best-effort), as `turbovault import` takes it. `--mode
+strict|lenient` (default was strict) is hidden and deprecated. The Engine's MCP `generate_dbt` defaults to
+`lenient`. Studio is not affected: it passes the error strategy itself.
+
+**Studio:**
+- Workspace and project settings: one switch per kind, passed as `model_yaml`.
+- Each model in an entity's dbt models card: "Generate YAML", with Inherit / On / Off (`generate_yaml`).
+- Generated output changes for Hubs with sources that name their keys like the Hub: no `bk_columns`.

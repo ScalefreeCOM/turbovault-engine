@@ -34,6 +34,7 @@ _MODEL_OUTPUT_FIELDS = [
     "materialized",
     "tags",
     "config",
+    "generate_yaml",
 ]
 
 
