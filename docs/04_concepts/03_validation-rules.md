@@ -91,10 +91,13 @@ generation and on import. The rules are TurboVault Studio's naming rules
   aliases; the stage, raw vault and business vault schemas — must start with
   a letter or `_`, contain only letters, digits and `_`, and be unique
   ignoring case. Letters of any alphabet are allowed (`straße`), but names
-  with non-ASCII characters are a warning: the generated code writes Data
-  Vault names unquoted, which Postgres accepts for letters with diacritical
-  marks and other warehouses may not. SQL reserved words and names longer
-  than 63 characters (Postgres truncates them) are warnings too.
+  with non-ASCII characters are a warning: datavault4dbt changes the case of
+  column names with Unicode rules (`ß` → `SS`) in some macros and not in
+  others, and Postgres folds only ASCII letters, so on Postgres the generated
+  models can fail. SQL reserved words are warnings too. Names longer than 63
+  bytes (a non-ASCII letter takes 2 or more) are an info: Postgres truncates
+  them, other warehouses allow longer names, and TurboVault doesn't know the
+  target warehouse.
 - **Source names** (rule B) — physical source schemas, databases, tables and
   columns — are used as they are, so spaces, hyphens and mixed case are
   allowed. Names with control characters, invisible format characters (a
@@ -136,12 +139,12 @@ generation and on import. The rules are TurboVault Studio's naming rules
 | `NAM_002` | Any | Two entity names, or two columns of one stage or satellite, differ only in case (error, `validate.name.case_collision`) | Give them names that differ in more than case |
 | `NAM_003` | Source | A source table or column name only works quoted: special characters, reserved word or mixed case (warning, `validate.name.source_needs_quoting`) | Check the generated stage compiles; rename in the source if it doesn't |
 | `NAM_004` | Any | A Data Vault name is an SQL reserved word (warning, `validate.name.reserved_word`) | Rename it, e.g. add a prefix or suffix |
-| `NAM_005` | Any | A Data Vault name is longer than 63 characters (warning, `validate.name.too_long`) | Shorten it if the project runs on Postgres |
+| `NAM_005` | Any | A Data Vault name is longer than 63 bytes, which Postgres truncates (info, `validate.name.too_long`) | Shorten it if the project runs on Postgres |
 | `NAM_006` | Source, Hub, Link | A source schema, database, table or column name, a stage's sequence column or a further column of an effectivity satellite has a control or invisible format character, a Jinja marker, leading or trailing whitespace or a quote character (error, `validate.name.invalid_source_name`) | Fix the name in the metadata; it must match the source |
 | `NAM_007` | Source system, subject area | A display name has characters other than letters, digits, spaces, `-`, `_` and `.` (warning, `validate.name.unusual_display_name`) | Rename it, e.g. `Sales & Ops` → `Sales and Ops` |
 | `NAM_008` | Source system, source table, subject area | Two display names give the same technical name: source systems or tables of one system (error), subject areas (warning) (`validate.name.technical_name_collision`) | Rename one of them |
 | `NAM_009` | Source system, subject area | A display name starts with `.` or holds a control or invisible format character or a Jinja marker (error, `validate.name.invalid_display_name`) | Rename it |
-| `NAM_010` | Any | A Data Vault name contains non-ASCII characters, e.g. `straße` (warning, `validate.name.non_ascii`) | No change needed if the project builds; otherwise rename it using ASCII letters |
+| `NAM_010` | Any | A Data Vault name contains non-ASCII characters, e.g. `straße`; on Postgres the datavault4dbt models can fail (warning, `validate.name.non_ascii`) | On Postgres, use ASCII letters (`ae` for `ä`, `ss` for `ß`); elsewhere check the generated models build |
 
 Templates rely on these rules, so name errors keep their entities out of the
 output in every error strategy. `fail_fast` stops the run. `best_effort`
@@ -154,7 +157,7 @@ leaves nothing to generate.
 
 The import reports the same problems as `entity.invalid_name`,
 `entity.name_case_collision`, `entity.unusual_source_name`,
-`entity.name_reserved_word`, `entity.name_too_long`,
+`entity.name_reserved_word`, `entity.name_too_long` (info), `entity.non_ascii_name`,
 `entity.invalid_source_name`, `entity.unusual_display_name` and
 `entity.invalid_display_name`. In `best_effort` an import leaves out the
 entities with `entity.invalid_name` or `entity.name_case_collision` and their

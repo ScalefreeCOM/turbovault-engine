@@ -3,15 +3,19 @@ Name checks run before generation (#450), following Studio's rules (#451).
 
 - Every Data Vault name must be a plain identifier (``NAM_001``, error).
   Letters of any alphabet are accepted; names with non-ASCII characters are
-  a warning (``NAM_010``): the generated code writes them unquoted.
+  a warning (``NAM_010``): on Postgres the datavault4dbt models can fail.
 - Data Vault names must stay unique ignoring case: entity names across the
   project, and the columns that meet in one stage or satellite (``NAM_002``,
   error).
 - Source table and column names that only work quoted are reported once per
   table (``NAM_003``, warning). The generated code quotes them where dbt lets
   it; datavault4dbt escapes columns itself and may change their case.
-- Data Vault names that are SQL reserved words (``NAM_004``) or longer than
-  Postgres keeps (``NAM_005``) are warnings.
+- Data Vault names that are SQL reserved words are warnings (``NAM_004``).
+  Names with more bytes than Postgres keeps (63) are an info (``NAM_005``):
+  the target warehouse isn't known.
+- A stage column that is another entity's column (a satellite's renamed
+  column, a Hub or Link column's transformation) gets these warnings and
+  infos once, on that entity, not again on the stage.
 - Source schema, database, table and column names with control characters,
   leading or trailing whitespace or quote characters (``NAM_006``, error).
   The same goes for a stage's sequence column and the further columns an
@@ -43,18 +47,16 @@ from engine.services.export.model_outputs import dbt_source_name
 from engine.services.naming import (
     DISPLAY_NAME_RULE,
     DV_NAME_RULE,
-    MAX_IDENTIFIER_LENGTH,
-    NON_ASCII_NAME_RULE,
     case_insensitive_collisions,
     invalid_display_name_reason,
     invalid_source_name_reason,
     is_display_name,
     is_dv_name,
     is_reserved_word,
-    is_too_long,
-    non_ascii_characters,
+    non_ascii_reason,
     source_name_quoting_reason,
     technical_name,
+    too_long_reason,
 )
 
 if TYPE_CHECKING:
@@ -215,9 +217,16 @@ def _dv_names(export: ProjectExport) -> Iterator[DvName]:
 
 
 def _check_formats(names: Iterable[DvName], result: ValidationResult) -> None:
-    """Invalid names are errors; non-ASCII names, reserved words and long
-    names warnings."""
+    """Invalid names are errors; non-ASCII names and reserved words warnings;
+    names too long for Postgres infos.
+
+    A stage's derived column named like a Hub, Link or Satellite column is
+    that column (its rename or transformation): its warnings and infos are
+    reported on the entity only. Errors are reported on both, as best_effort
+    leaves out each entity with an invalid name.
+    """
     reported: set[DvName] = set()
+    entity_columns: set[str] = set()
     for dv_name in names:
         if dv_name in reported:
             continue
@@ -234,10 +243,15 @@ def _check_formats(names: Iterable[DvName], result: ValidationResult) -> None:
                 code="NAM_001",
             )
             continue
-        if characters := non_ascii_characters(dv_name.name):
+        # _dv_names yields Hubs, Links and Satellites before the stages.
+        if dv_name.entity_type in ("hub", "link", "satellite"):
+            entity_columns.add(dv_name.name)
+        elif dv_name.field == "derived_columns" and dv_name.name in entity_columns:
+            continue
+        if reason := non_ascii_reason(dv_name.name):
             result.add_warning(
                 **location,
-                message=f"Name {dv_name.name!r} {NON_ASCII_NAME_RULE} ({characters})",
+                message=f"Name {dv_name.name!r} {reason}",
                 code="NAM_010",
             )
         if is_reserved_word(dv_name.name):
@@ -249,13 +263,10 @@ def _check_formats(names: Iterable[DvName], result: ValidationResult) -> None:
                 ),
                 code="NAM_004",
             )
-        if is_too_long(dv_name.name):
-            result.add_warning(
+        if reason := too_long_reason(dv_name.name):
+            result.add_info(
                 **location,
-                message=(
-                    f"Name {dv_name.name!r} has {len(dv_name.name)} characters; "
-                    f"Postgres truncates names after {MAX_IDENTIFIER_LENGTH}"
-                ),
+                message=f"Name {dv_name.name!r} {reason}",
                 code="NAM_005",
             )
 

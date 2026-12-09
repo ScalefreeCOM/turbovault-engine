@@ -66,6 +66,9 @@ class ValidationResult:
 
     errors: list[ValidationError] = field(default_factory=list)
     warnings: list[ValidationWarning] = field(default_factory=list)
+    # Hints that may not apply to the project (e.g. Postgres-only limits):
+    # reported with severity "info".
+    infos: list[ValidationWarning] = field(default_factory=list)
 
     @property
     def is_valid(self) -> bool:
@@ -110,10 +113,30 @@ class ValidationResult:
             )
         )
 
+    def add_info(
+        self,
+        entity_type: str,
+        entity_name: str,
+        field: str,
+        message: str,
+        code: str = "",
+    ) -> None:
+        """Add a validation info (a hint that may not apply to the project)."""
+        self.infos.append(
+            ValidationWarning(
+                entity_type=entity_type,
+                entity_name=entity_name,
+                field=field,
+                message=message,
+                code=code,
+            )
+        )
+
     def merge(self, other: ValidationResult) -> None:
         """Merge another validation result into this one."""
         self.errors.extend(other.errors)
         self.warnings.extend(other.warnings)
+        self.infos.extend(other.infos)
 
 
 # A value that is only a column name, which datavault4dbt can type by itself.

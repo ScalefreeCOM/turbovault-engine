@@ -551,6 +551,15 @@ class TurboVaultToolset(MCPToolset):
                 }
                 for w in result.warnings
             ],
+            "infos": [
+                {
+                    "code": i.code,
+                    "entity_type": i.entity_type,
+                    "entity": i.entity_name,
+                    "message": i.message,
+                }
+                for i in result.infos
+            ],
         }
 
     def export_model_json(self, project_name: str) -> dict:
@@ -658,6 +667,7 @@ class TurboVaultToolset(MCPToolset):
                 "pits": len(export.pits),
                 "errors": [str(e) for e in validation.errors],
                 "warnings": [str(w) for w in validation.warnings],
+                "infos": [str(i) for i in validation.infos],
             }
 
         if not validation.is_valid and mode == "strict":

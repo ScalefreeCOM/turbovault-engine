@@ -128,11 +128,14 @@ class TestDvNames:
 
         assert not is_dv_name(name)
 
-    def test_non_ascii_characters(self):
-        from engine.services.naming import non_ascii_characters
+    def test_non_ascii_reason(self):
+        from engine.services.naming import non_ascii_reason
 
-        assert non_ascii_characters("straße_größe") == "'ß', 'ö'"
-        assert non_ascii_characters("hub_customer") == ""
+        reason = non_ascii_reason("straße_größe")
+        assert reason is not None
+        assert "('ß', 'ö')" in reason
+        assert "Postgres" in reason
+        assert non_ascii_reason("hub_customer") is None
 
     def test_umlaut_case_collision(self):
         from engine.services.naming import case_insensitive_collisions
@@ -269,11 +272,20 @@ class TestRiskyDvNames:
         assert not is_reserved_word("order_id")
 
     def test_postgres_length_limit(self):
-        from engine.services.naming import MAX_IDENTIFIER_LENGTH, is_too_long
+        from engine.services.naming import MAX_IDENTIFIER_BYTES, too_long_reason
 
-        assert MAX_IDENTIFIER_LENGTH == 63
-        assert not is_too_long("x" * 63)
-        assert is_too_long("x" * 64)
+        assert MAX_IDENTIFIER_BYTES == 63
+        assert too_long_reason("x" * 63) is None
+        assert "64 bytes" in (too_long_reason("x" * 64) or "")
+
+    def test_postgres_length_limit_counts_bytes(self):
+        """Postgres counts bytes: 41 characters with umlauts are 71 bytes."""
+        from engine.services.naming import too_long_reason
+
+        name = "kontostand_" + "ä" * 30
+        assert len(name) == 41
+        assert "71 bytes" in (too_long_reason(name) or "")
+        assert too_long_reason("ä" * 31) is None  # 62 bytes
 
 
 # ---------------------------------------------------------------------------
@@ -690,11 +702,31 @@ class TestDvNameValidation:
         )
         assert not [c for c in self._codes(project_export) if c[0].startswith("NAM")]
 
-    def test_long_name_is_a_warning(self, project_export):
+    def _infos(self, export):
+        from engine.services.generation.validators import validate_export
+
+        result = validate_export(export)
+        return [(i.code, i.entity_name, i.field) for i in result.infos]
+
+    def test_long_name_is_an_info(self, project_export):
+        """Only Postgres truncates at 63 bytes; the target isn't known."""
         project_export.satellites[0].hashdiff_name = "hd_" + "x" * 61
-        assert ("NAM_005", "sat_customer_details", "hashdiff_name") in self._warnings(
+        location = ("NAM_005", "sat_customer_details", "hashdiff_name")
+        assert location in self._infos(project_export)
+        assert location not in self._warnings(project_export)
+
+    def test_long_name_counts_bytes(self, project_export):
+        project_export.satellites[0].hashdiff_name = "hd_" + "ä" * 31  # 65 bytes
+        assert ("NAM_005", "sat_customer_details", "hashdiff_name") in self._infos(
             project_export
         )
+
+    def test_long_name_is_an_info_issue(self, run, project_export):
+        project_export.satellites[0].hashdiff_name = "hd_" + "x" * 61
+        report, _ = run(project_export, error_strategy="fail_fast")
+        assert report.status == "success", report.issues
+        [issue] = [i for i in report.issues if i.code == "validate.name.too_long"]
+        assert issue.severity == "info"
 
     def test_non_ascii_name_is_a_warning(self, project_export):
         project_export.satellites[0].hashdiff_name = "hd_größe"
@@ -702,6 +734,34 @@ class TestDvNameValidation:
             project_export
         )
         assert not [c for c in self._codes(project_export) if c[0].startswith("NAM")]
+
+    def test_renamed_satellite_column_is_warned_about_once(self, project_export):
+        """The rename is also a derived column of the stage: one warning."""
+        from engine.services.export.models import DerivedColumnDef
+
+        satellite = project_export.satellites[0]
+        satellite.columns[0] = satellite.columns[0].model_copy(
+            update={"target_column_name": "kunde_größe"}
+        )
+        project_export.stages[0].derived_columns.append(
+            DerivedColumnDef(
+                target_column_name="kunde_größe", source_column_name="customer_name"
+            )
+        )
+        non_ascii = [w for w in self._warnings(project_export) if w[0] == "NAM_010"]
+        assert non_ascii == [("NAM_010", "sat_customer_details", "target_column_name")]
+
+    def test_stage_derived_column_of_its_own_is_warned_about(self, project_export):
+        from engine.services.export.models import DerivedColumnDef
+
+        project_export.stages[0].derived_columns.append(
+            DerivedColumnDef(
+                target_column_name="länge", source_column_name="customer_name"
+            )
+        )
+        assert ("NAM_010", "stg__crm__customer", "derived_columns") in self._warnings(
+            project_export
+        )
 
     def test_non_ascii_business_key_is_generated(self, run, project_export):
         hub = project_export.hubs[0]
@@ -1064,7 +1124,7 @@ class TestImportNameChecks:
         domain.source_systems["crm"].tables["customer"].alias = "cust alias"
         assert self._codes(domain) == [("entity.invalid_name", "error")]
 
-    def test_reserved_and_long_names_are_warnings(self):
+    def test_reserved_word_is_a_warning_and_long_name_an_info(self):
         from engine.services.imports.domain import DHubColumn
 
         domain = self._domain()
@@ -1072,7 +1132,19 @@ class TestImportNameChecks:
         domain.hubs["hub_customer"].hashkey_name = "hk_" + "x" * 61
         assert sorted(self._codes(domain)) == [
             ("entity.name_reserved_word", "warning"),
-            ("entity.name_too_long", "warning"),
+            ("entity.name_too_long", "info"),
+        ]
+
+    def test_long_name_counts_bytes(self):
+        """41 characters with umlauts are 71 bytes, more than Postgres keeps."""
+        from engine.services.imports.domain import DHubColumn
+
+        domain = self._domain()
+        name = "kontostand_" + "ä" * 30
+        domain.hubs["hub_customer"].columns.append(DHubColumn(name=name))
+        assert sorted(self._codes(domain)) == [
+            ("entity.name_too_long", "info"),
+            ("entity.non_ascii_name", "warning"),
         ]
 
     @pytest.mark.parametrize(
