@@ -7,11 +7,14 @@ sync:
 - **A. Data Vault names** — hubs, links, satellites, PITs, reference tables,
   the snapshot control table, hash keys, hashdiffs, business key / alias
   columns, derived columns, table aliases and the stage / raw vault schemas.
-  The Engine creates these objects, so they must be plain identifiers
-  (``^[A-Za-z_][A-Za-z0-9_]*$``) and unique ignoring case: most warehouses
-  fold unquoted identifiers to one case, and dbt names a model after its
-  file, which case-insensitive file systems can't tell apart. SQL reserved
-  words and names over ``MAX_IDENTIFIER_LENGTH`` characters are warned about.
+  The Engine creates these objects, so they must be plain identifiers (a
+  letter or ``_``, then letters, digits and ``_``) and unique ignoring case:
+  most warehouses fold unquoted identifiers to one case, and dbt names a
+  model after its file, which case-insensitive file systems can't tell apart.
+  Letters of any alphabet are accepted (``straße``), but names with non-ASCII
+  characters are warned about: the generated code writes Data Vault names
+  unquoted, and not every warehouse accepts them that way. SQL reserved words
+  and names over ``MAX_IDENTIFIER_LENGTH`` characters are warned about too.
 - **B. Source names** — physical source schemas, databases, tables and
   columns. They already exist in the source database, so spaces, hyphens and
   mixed case are accepted (names that only work quoted are warned about).
@@ -35,9 +38,19 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 
 # A Data Vault name: letter or underscore first, then letters, digits, _.
-DV_NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Letters and digits of any alphabet: ``[^\W\d]`` is a word character that
+# is not a digit, i.e. a letter or ``_``.
+DV_NAME_PATTERN = re.compile(r"[^\W\d]\w*")
 
 DV_NAME_RULE = "must start with a letter or _ and contain only letters, digits and _"
+
+# A name every supported warehouse takes unquoted: ASCII letters, digits, _.
+_ASCII_IDENTIFIER_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+NON_ASCII_NAME_RULE = (
+    "contains non-ASCII characters; the generated code writes it unquoted, "
+    "which not every warehouse accepts"
+)
 
 # Postgres truncates identifiers longer than this (NAMEDATALEN - 1); other
 # warehouses allow more. Longer names are a warning, not an error.
@@ -86,10 +99,26 @@ _TRANSLITERATIONS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss
 def is_dv_name(name: object) -> bool:
     """Whether ``name`` is a valid Data Vault name (a plain identifier).
 
-    Uses ``fullmatch``: ``$`` in ``re.match`` would also accept a trailing
-    newline, which breaks the generated YAML and SQL.
+    Letters of any alphabet count (``straße``); ``non_ascii_characters`` tells
+    which names to warn about. Uses ``fullmatch``: ``$`` in ``re.match`` would
+    also accept a trailing newline, which breaks the generated YAML and SQL.
     """
     return isinstance(name, str) and DV_NAME_PATTERN.fullmatch(name) is not None
+
+
+def non_ascii_characters(name: str) -> str:
+    """The distinct non-ASCII characters of ``name`` for a message, or ``""``.
+
+    ``"straße_größe"`` gives ``"'ß', 'ö'"``: a valid Data Vault name with
+    these is a warning, as not every warehouse takes it unquoted.
+    """
+    found = dict.fromkeys(char for char in name if not char.isascii())
+    return ", ".join(repr(char) for char in found)
+
+
+def _is_ascii_identifier(name: str) -> bool:
+    """Whether ``name`` works unquoted on every supported warehouse."""
+    return _ASCII_IDENTIFIER_PATTERN.fullmatch(name) is not None
 
 
 def is_reserved_word(name: str) -> bool:
@@ -168,8 +197,8 @@ def source_name_quoting_reason(name: str) -> str | None:
     Names with spaces, hyphens or other special characters, reserved words
     and mixed-case names (folded to one case unless quoted) all need quoting.
     """
-    if not is_dv_name(name):
-        return "contains characters other than letters, digits and _"
+    if not _is_ascii_identifier(name):
+        return "contains characters other than ASCII letters, digits and _"
     if is_reserved_word(name):
         return "is an SQL reserved word"
     if name != name.lower() and name != name.upper():
@@ -182,9 +211,10 @@ def needs_identifier_quoting(name: str) -> bool:
 
     Narrower than ``source_name_quoting_reason``: reserved words and mixed case
     depend on how the warehouse folds case, so dbt's own quoting settings are
-    left in charge of them.
+    left in charge of them. Non-ASCII letters (``Straße``) count as special:
+    not every warehouse takes them unquoted.
     """
-    return not is_dv_name(name)
+    return not _is_ascii_identifier(name)
 
 
 def technical_name(display_name: str | None) -> str:

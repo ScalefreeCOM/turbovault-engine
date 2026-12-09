@@ -88,9 +88,13 @@ generation and on import. The rules are TurboVault Studio's naming rules
   role-playing hub source), hashdiffs and their aliases, key, alias and derived
   columns, dependent child keys; the `is_active` alias of effectivity
   satellites, the v1 load end date alias, the snapshot date alias; table
-  aliases; the stage, raw vault and business vault schemas — must match
-  `^[A-Za-z_][A-Za-z0-9_]*$` and be unique ignoring case. SQL reserved words
-  and names longer than 63 characters (Postgres truncates them) are warnings.
+  aliases; the stage, raw vault and business vault schemas — must start with
+  a letter or `_`, contain only letters, digits and `_`, and be unique
+  ignoring case. Letters of any alphabet are allowed (`straße`), but names
+  with non-ASCII characters are a warning: the generated code writes Data
+  Vault names unquoted, which Postgres accepts for letters with diacritical
+  marks and other warehouses may not. SQL reserved words and names longer
+  than 63 characters (Postgres truncates them) are warnings too.
 - **Source names** (rule B) — physical source schemas, databases, tables and
   columns — are used as they are, so spaces, hyphens and mixed case are
   allowed. Names with control characters, invisible format characters (a
@@ -137,6 +141,7 @@ generation and on import. The rules are TurboVault Studio's naming rules
 | `NAM_007` | Source system, subject area | A display name has characters other than letters, digits, spaces, `-`, `_` and `.` (warning, `validate.name.unusual_display_name`) | Rename it, e.g. `Sales & Ops` → `Sales and Ops` |
 | `NAM_008` | Source system, source table, subject area | Two display names give the same technical name: source systems or tables of one system (error), subject areas (warning) (`validate.name.technical_name_collision`) | Rename one of them |
 | `NAM_009` | Source system, subject area | A display name starts with `.` or holds a control or invisible format character or a Jinja marker (error, `validate.name.invalid_display_name`) | Rename it |
+| `NAM_010` | Any | A Data Vault name contains non-ASCII characters, e.g. `straße` (warning, `validate.name.non_ascii`) | No change needed if the project builds; otherwise rename it using ASCII letters |
 
 Templates rely on these rules, so name errors keep their entities out of the
 output in every error strategy. `fail_fast` stops the run. `best_effort`

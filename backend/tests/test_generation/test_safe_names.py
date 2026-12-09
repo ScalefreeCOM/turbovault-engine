@@ -100,7 +100,9 @@ class TestDbtProjectName:
 
 
 class TestDvNames:
-    @pytest.mark.parametrize("name", ["hub_customer", "_x", "HK_1", "a"])
+    @pytest.mark.parametrize(
+        "name", ["hub_customer", "_x", "HK_1", "a", "Straße", "größe_1", "Ärger"]
+    )
     def test_valid(self, name):
         from engine.services.naming import is_dv_name
 
@@ -108,12 +110,36 @@ class TestDvNames:
 
     @pytest.mark.parametrize(
         "name",
-        ["", "1hub", "hub customer", "hub-customer", "hub/x", "../x", "hub_x\n", None],
+        [
+            "",
+            "1hub",
+            "hub customer",
+            "hub-customer",
+            "hub/x",
+            "../x",
+            "hub_x\n",
+            "größe-1",
+            "straße€",
+            None,
+        ],
     )
     def test_invalid(self, name):
         from engine.services.naming import is_dv_name
 
         assert not is_dv_name(name)
+
+    def test_non_ascii_characters(self):
+        from engine.services.naming import non_ascii_characters
+
+        assert non_ascii_characters("straße_größe") == "'ß', 'ö'"
+        assert non_ascii_characters("hub_customer") == ""
+
+    def test_umlaut_case_collision(self):
+        from engine.services.naming import case_insensitive_collisions
+
+        assert case_insensitive_collisions(["straße", "STRASSE"]) == [
+            ["straße", "STRASSE"]
+        ]
 
     def test_case_insensitive_collisions(self):
         from engine.services.naming import case_insensitive_collisions
@@ -141,6 +167,7 @@ class TestSourceNames:
             ("order-id", True),
             ("order", True),  # reserved word
             ("CustomerId", True),  # mixed case
+            ("straße", True),  # not every warehouse takes it unquoted
         ],
     )
     def test_quoting_reason(self, name, needs_quoting):
@@ -155,6 +182,7 @@ class TestSourceNames:
 
         assert needs_identifier_quoting("Order Date")
         assert needs_identifier_quoting("order-id")
+        assert needs_identifier_quoting("straße")
         assert not needs_identifier_quoting("order")
         assert not needs_identifier_quoting("CustomerId")
 
@@ -668,6 +696,25 @@ class TestDvNameValidation:
             project_export
         )
 
+    def test_non_ascii_name_is_a_warning(self, project_export):
+        project_export.satellites[0].hashdiff_name = "hd_größe"
+        assert ("NAM_010", "sat_customer_details", "hashdiff_name") in self._warnings(
+            project_export
+        )
+        assert not [c for c in self._codes(project_export) if c[0].startswith("NAM")]
+
+    def test_non_ascii_business_key_is_generated(self, run, project_export):
+        hub = project_export.hubs[0]
+        hub.business_key_columns = ["kundennr_ä"]
+        hub.source_tables[0].column_mappings[0].hub_column = "kundennr_ä"
+        report, out = run(project_export, error_strategy="fail_fast")
+        assert report.status == "success", report.issues
+        assert "validate.name.non_ascii" in [i.code for i in report.issues]
+        [hub_sql] = [
+            p.read_text(encoding="utf-8") for p in out.rglob("hub_customer.sql")
+        ]
+        assert _metadata(hub_sql)["business_keys"] == ["kundennr_ä"]
+
     def test_unusual_display_names_are_warnings(self, awkward_export):
         warnings = self._warnings(awkward_export)
         assert ("NAM_007", "Sales & Ops", "name") in warnings
@@ -997,6 +1044,20 @@ class TestImportNameChecks:
         table.columns['say "hi"'] = DSourceColumn(name='say "hi"')
         codes = self._codes(domain)
         assert codes[0] == ("entity.invalid_source_name", "error")
+
+    def test_non_ascii_dv_name_is_a_warning(self):
+        """A Hub business key named after a source column with an umlaut is
+        imported, with a warning."""
+        from engine.services.imports.domain import DHubColumn, DSourceColumn
+
+        domain = self._domain()
+        table = domain.source_systems["crm"].tables["customer"]
+        table.columns["straße"] = DSourceColumn(name="straße")
+        domain.hubs["hub_customer"].columns.append(DHubColumn(name="straße"))
+        assert self._codes(domain) == [
+            ("entity.non_ascii_name", "warning"),
+            ("entity.unusual_source_name", "warning"),
+        ]
 
     def test_invalid_table_alias_is_an_error(self):
         domain = self._domain()

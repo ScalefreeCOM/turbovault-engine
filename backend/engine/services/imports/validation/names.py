@@ -5,7 +5,8 @@ Run on the `DomainModel` of every import source (Excel, SQLite, JSON, IRiS,
 source metadata), so the same rules apply however metadata arrives:
 
 - ``entity.invalid_name`` (error): a Data Vault name is not a plain
-  identifier (``^[A-Za-z_][A-Za-z0-9_]*$``).
+  identifier (a letter or ``_``, then letters, digits and ``_``; letters of
+  any alphabet).
 - ``entity.name_case_collision`` (error): two entity names differ only in case.
 - ``entity.invalid_source_name`` (error): a source schema, database, table or
   column name holds a control character, leading or trailing whitespace or a
@@ -13,6 +14,8 @@ source metadata), so the same rules apply however metadata arrives:
   an effectivity satellite: both name stage columns taken from the source.
 - ``entity.name_reserved_word`` / ``entity.name_too_long`` (warnings): a Data
   Vault name is an SQL reserved word or longer than Postgres keeps.
+- ``entity.non_ascii_name`` (warning): a Data Vault name holds non-ASCII
+  characters (``straße``); the generated code writes it unquoted.
 - ``entity.unusual_source_name`` (warning): a source table or column name only
   works quoted (spaces, hyphens, reserved words, mixed case).
 - ``entity.unusual_display_name`` (warning): a source system or subject area
@@ -37,6 +40,7 @@ from engine.services.naming import (
     DISPLAY_NAME_RULE,
     DV_NAME_RULE,
     MAX_IDENTIFIER_LENGTH,
+    NON_ASCII_NAME_RULE,
     case_insensitive_collisions,
     invalid_display_name_reason,
     invalid_source_name_reason,
@@ -44,6 +48,7 @@ from engine.services.naming import (
     is_dv_name,
     is_reserved_word,
     is_too_long,
+    non_ascii_characters,
     source_name_quoting_reason,
 )
 
@@ -179,13 +184,29 @@ def _invalid_names(domain: DomainModel) -> Iterator[Issue]:
 
 
 def _risky_dv_names(domain: DomainModel) -> Iterator[Issue]:
-    """Valid Data Vault names that are reserved words or too long (warnings)."""
+    """Valid Data Vault names that are non-ASCII, reserved words or too long
+    (warnings)."""
     seen: set[tuple[str, str, str]] = set()
     for entity_type, entity_name, label, name in _dv_names(domain):
         if not is_dv_name(name) or (entity_type, entity_name, name) in seen:
             continue
         seen.add((entity_type, entity_name, name))
         entity = EntityRef(type=entity_type, name=entity_name)
+        if characters := non_ascii_characters(name):
+            yield make_issue(
+                severity="warning",
+                code=Code.ENTITY_NON_ASCII_NAME,
+                stage="resolve",
+                message=(
+                    f"The {label} {name!r} of {entity_name!r} {NON_ASCII_NAME_RULE} "
+                    f"({characters})."
+                ),
+                entity=entity,
+                suggestion=(
+                    "No change needed if your warehouse accepts it unquoted "
+                    "(e.g. Postgres); otherwise rename it using ASCII letters."
+                ),
+            )
         if is_reserved_word(name):
             yield make_issue(
                 severity="warning",

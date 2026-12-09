@@ -76,6 +76,7 @@ _LEGACY_CODE_MAP: dict[str, str] = {
     "NAM_007": "validate.name.unusual_display_name",
     "NAM_008": "validate.name.technical_name_collision",
     "NAM_009": "validate.name.invalid_display_name",
+    "NAM_010": "validate.name.non_ascii",
 }
 
 

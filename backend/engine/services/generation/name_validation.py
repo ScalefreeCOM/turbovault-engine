@@ -2,6 +2,8 @@
 Name checks run before generation (#450), following Studio's rules (#451).
 
 - Every Data Vault name must be a plain identifier (``NAM_001``, error).
+  Letters of any alphabet are accepted; names with non-ASCII characters are
+  a warning (``NAM_010``): the generated code writes them unquoted.
 - Data Vault names must stay unique ignoring case: entity names across the
   project, and the columns that meet in one stage or satellite (``NAM_002``,
   error).
@@ -42,6 +44,7 @@ from engine.services.naming import (
     DISPLAY_NAME_RULE,
     DV_NAME_RULE,
     MAX_IDENTIFIER_LENGTH,
+    NON_ASCII_NAME_RULE,
     case_insensitive_collisions,
     invalid_display_name_reason,
     invalid_source_name_reason,
@@ -49,6 +52,7 @@ from engine.services.naming import (
     is_dv_name,
     is_reserved_word,
     is_too_long,
+    non_ascii_characters,
     source_name_quoting_reason,
     technical_name,
 )
@@ -211,7 +215,8 @@ def _dv_names(export: ProjectExport) -> Iterator[DvName]:
 
 
 def _check_formats(names: Iterable[DvName], result: ValidationResult) -> None:
-    """Invalid names are errors; reserved words and long names warnings."""
+    """Invalid names are errors; non-ASCII names, reserved words and long
+    names warnings."""
     reported: set[DvName] = set()
     for dv_name in names:
         if dv_name in reported:
@@ -229,6 +234,12 @@ def _check_formats(names: Iterable[DvName], result: ValidationResult) -> None:
                 code="NAM_001",
             )
             continue
+        if characters := non_ascii_characters(dv_name.name):
+            result.add_warning(
+                **location,
+                message=f"Name {dv_name.name!r} {NON_ASCII_NAME_RULE} ({characters})",
+                code="NAM_010",
+            )
         if is_reserved_word(dv_name.name):
             result.add_warning(
                 **location,
