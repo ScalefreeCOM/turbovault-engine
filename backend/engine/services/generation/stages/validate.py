@@ -76,6 +76,7 @@ _LEGACY_CODE_MAP: dict[str, str] = {
     "NAM_007": "validate.name.unusual_display_name",
     "NAM_008": "validate.name.technical_name_collision",
     "NAM_009": "validate.name.invalid_display_name",
+    "NAM_010": "validate.name.non_ascii",
 }
 
 
@@ -116,6 +117,8 @@ def validate(
         issues.append(_to_issue(err, severity="error", group_lookup=group_lookup))
     for warn in result.warnings:
         issues.append(_to_issue(warn, severity="warning", group_lookup=group_lookup))
+    for info in result.infos:
+        issues.append(_to_issue(info, severity="info", group_lookup=group_lookup))
 
     selection = options.entity_selection
     if selection is None or selection.is_unrestricted():

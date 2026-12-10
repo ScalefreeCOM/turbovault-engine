@@ -1509,11 +1509,20 @@ def validate(
                 }
                 for w in result.warnings
             ],
+            "infos": [
+                {
+                    "code": i.code,
+                    "entity_type": i.entity_type,
+                    "entity": i.entity_name,
+                    "message": i.message,
+                }
+                for i in result.infos
+            ],
         }
         console.print_json(json.dumps(payload))
         raise typer.Exit(0 if result.is_valid else 1)
 
-    if result.is_valid and not result.warnings:
+    if result.is_valid and not result.warnings and not result.infos:
         print_success(f"Project '{project.name}' is valid — no issues found")
     else:
         if result.errors:
@@ -1524,8 +1533,12 @@ def validate(
             print_warning(f"{len(result.warnings)} warning(s):")
             for warn in result.warnings:
                 console.print(f"  [yellow]![/yellow] {warn}")
+        if result.infos:
+            print_info(f"{len(result.infos)} info(s):")
+            for info in result.infos:
+                console.print(f"  [cyan]i[/cyan] {info}")
         if result.is_valid:
-            print_success("No errors — project is valid (warnings noted above)")
+            print_success("No errors — project is valid (notes above)")
 
     raise typer.Exit(0 if result.is_valid else 1)
 

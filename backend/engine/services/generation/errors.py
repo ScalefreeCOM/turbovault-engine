@@ -119,6 +119,7 @@ class Code:
     VALIDATE_NAME_UNUSUAL_DISPLAY_NAME = "validate.name.unusual_display_name"
     VALIDATE_NAME_TECHNICAL_NAME_COLLISION = "validate.name.technical_name_collision"
     VALIDATE_NAME_INVALID_DISPLAY_NAME = "validate.name.invalid_display_name"
+    VALIDATE_NAME_NON_ASCII = "validate.name.non_ascii"
     # best_effort: an entity left out because of a name error (its own or one
     # it depends on)
     VALIDATE_NAME_ENTITY_LEFT_OUT = "validate.name.entity_left_out"

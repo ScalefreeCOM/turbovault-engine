@@ -45,6 +45,7 @@ section is completed when the Engine change lands). Items 1–3 were released in
 | 33 | [Generating into an existing dbt project: issue #248](#33-generating-into-an-existing-dbt-project-issue-248) | In review | Read file paths from `IssueLocation.paths`; drop the workarounds for record paths and selection runs |
 | 34 | [Source tables without a stage; what a pre-stage reads](#34-source-tables-without-a-stage-what-a-pre-stage-reads) | In review | A per-table switch "Generate a stage"; show a pre-stage's sources and a source's pre-stages; copy for `dbt.sources_without_stage` and `validate.stage.not_generated`; a migration |
 | 35 | [Model YAML switch; Hub sources without repeated keys; generate --on-error](#35-model-yaml-switch-hub-sources-without-repeated-keys-generate---on-error) | In review | A project setting per model kind and a field per model ("Generate YAML"); migrations 0032 and 0033 |
+| 36 | [Non-ASCII letters in Data Vault names; length limit in bytes](#36-non-ascii-letters-in-data-vault-names-length-limit-in-bytes) | In review | Accept letters of any alphabet in Data Vault names (naming rule A, #451); copy for `entity.non_ascii_name` and `validate.name.non_ascii`; the length limit counts bytes and is an info |
 
 Background for items 4–23, 27–28 and 30–32: [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
@@ -1556,3 +1557,37 @@ strict|lenient` (default was strict) is hidden and deprecated. The Engine's MCP 
 - Workspace and project settings: one switch per kind, passed as `model_yaml`.
 - Each model in an entity's dbt models card: "Generate YAML", with Inherit / On / Off (`generate_yaml`).
 - Generated output changes for Hubs with sources that name their keys like the Hub: no `bk_columns`.
+
+## 36. Non-ASCII letters in Data Vault names; length limit in bytes
+
+**Status:** In review.
+
+Data Vault names (naming rule A: Hub, Link, Satellite, PIT, reference table and snapshot control names, hash
+keys, key, alias and derived columns, schemas, …) accept letters of any alphabet: a letter or `_` first, then
+letters, digits and `_`. Before, only `^[A-Za-z_][A-Za-z0-9_]*$` was accepted, so a Hub business key named after
+a source column like `Straße` was an `entity.invalid_name` error: `fail_fast` stopped the import, `best_effort`
+left the Hub and everything depending on it out.
+
+- A Data Vault name with non-ASCII characters is now a **warning**: `entity.non_ascii_name` on import,
+  `NAM_010` / `validate.name.non_ascii` before generation. Tested on Postgres with datavault4dbt 2.4.0: datavault4dbt
+  changes the case of column names with Unicode rules (`ß` → `SS`) in some macros and not in others, and Postgres
+  folds only ASCII letters, so Satellite v1 views and stages with such derived columns fail. Other warehouses are
+  untested.
+- A stage column that is another entity's column (a Satellite's renamed column, a Hub or Link column's
+  transformation) gets the warning once, on that entity, not again on the stage.
+- **Length limit** (`entity.name_too_long`, `NAM_005` / `validate.name.too_long`): counts UTF-8 bytes instead of
+  characters, as Postgres does (63 bytes; `kontostand_ääää…` with 41 characters has 71 bytes and was cut without a
+  report). Its severity is now **info** instead of warning: only Postgres truncates at 63, and the Engine doesn't
+  know the target warehouse. `ValidationResult` has a new `infos` list (`add_info`); `turbovault model validate`
+  and the MCP `validate_model` / dry-run responses list them under `infos`.
+- Spaces, hyphens, quotes and other punctuation stay errors (`entity.invalid_name`, `NAM_001`).
+- Case collisions compare names with `casefold()`, so `STRASSE` and `straße` collide (`NAM_002`).
+- Source names: unchanged. A source table or column with non-ASCII characters still counts as needing quoting
+  (`NAM_003`) and is quoted in `sources.yml`.
+
+**Studio:**
+- Naming rule A in Studio's validation (#451): accept letters of any alphabet, warn about non-ASCII characters,
+  as `engine.services.naming.is_dv_name` and `non_ascii_reason` do.
+- Length limit (#451): count bytes and make it an info, as `engine.services.naming.too_long_reason` does; if Studio
+  knows the project's warehouse, it can show the hint only for Postgres.
+- Copy for `entity.non_ascii_name` and `validate.name.non_ascii`; show `validate.name.too_long` as an info.

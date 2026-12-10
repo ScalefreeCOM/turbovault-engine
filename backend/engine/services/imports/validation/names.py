@@ -5,14 +5,19 @@ Run on the `DomainModel` of every import source (Excel, SQLite, JSON, IRiS,
 source metadata), so the same rules apply however metadata arrives:
 
 - ``entity.invalid_name`` (error): a Data Vault name is not a plain
-  identifier (``^[A-Za-z_][A-Za-z0-9_]*$``).
+  identifier (a letter or ``_``, then letters, digits and ``_``; letters of
+  any alphabet).
 - ``entity.name_case_collision`` (error): two entity names differ only in case.
 - ``entity.invalid_source_name`` (error): a source schema, database, table or
   column name holds a control character, leading or trailing whitespace or a
   quote character. So does a stage's sequence column or a further column of
   an effectivity satellite: both name stage columns taken from the source.
-- ``entity.name_reserved_word`` / ``entity.name_too_long`` (warnings): a Data
-  Vault name is an SQL reserved word or longer than Postgres keeps.
+- ``entity.name_reserved_word`` (warning): a Data Vault name is an SQL
+  reserved word.
+- ``entity.name_too_long`` (info): a Data Vault name has more bytes than
+  Postgres keeps (63). Only an info: the target warehouse isn't known.
+- ``entity.non_ascii_name`` (warning): a Data Vault name holds non-ASCII
+  characters (``straße``); on Postgres the datavault4dbt models can fail.
 - ``entity.unusual_source_name`` (warning): a source table or column name only
   works quoted (spaces, hyphens, reserved words, mixed case).
 - ``entity.unusual_display_name`` (warning): a source system or subject area
@@ -36,15 +41,16 @@ from engine.services.imports.types import EntityRef, EntityType, Issue
 from engine.services.naming import (
     DISPLAY_NAME_RULE,
     DV_NAME_RULE,
-    MAX_IDENTIFIER_LENGTH,
+    NON_ASCII_NAME_SUGGESTION,
     case_insensitive_collisions,
     invalid_display_name_reason,
     invalid_source_name_reason,
     is_display_name,
     is_dv_name,
     is_reserved_word,
-    is_too_long,
+    non_ascii_reason,
     source_name_quoting_reason,
+    too_long_reason,
 )
 
 _SUGGESTION_INVALID = (
@@ -179,13 +185,23 @@ def _invalid_names(domain: DomainModel) -> Iterator[Issue]:
 
 
 def _risky_dv_names(domain: DomainModel) -> Iterator[Issue]:
-    """Valid Data Vault names that are reserved words or too long (warnings)."""
+    """Valid Data Vault names that are non-ASCII or reserved words (warnings)
+    or too long for Postgres (info)."""
     seen: set[tuple[str, str, str]] = set()
     for entity_type, entity_name, label, name in _dv_names(domain):
         if not is_dv_name(name) or (entity_type, entity_name, name) in seen:
             continue
         seen.add((entity_type, entity_name, name))
         entity = EntityRef(type=entity_type, name=entity_name)
+        if reason := non_ascii_reason(name):
+            yield make_issue(
+                severity="warning",
+                code=Code.ENTITY_NON_ASCII_NAME,
+                stage="resolve",
+                message=f"The {label} {name!r} of {entity_name!r} {reason}.",
+                entity=entity,
+                suggestion=NON_ASCII_NAME_SUGGESTION,
+            )
         if is_reserved_word(name):
             yield make_issue(
                 severity="warning",
@@ -198,16 +214,12 @@ def _risky_dv_names(domain: DomainModel) -> Iterator[Issue]:
                 entity=entity,
                 suggestion="Rename it, e.g. add a prefix or suffix.",
             )
-        if is_too_long(name):
+        if reason := too_long_reason(name):
             yield make_issue(
-                severity="warning",
+                severity="info",
                 code=Code.ENTITY_NAME_TOO_LONG,
                 stage="resolve",
-                message=(
-                    f"The {label} {name!r} of {entity_name!r} has {len(name)} "
-                    f"characters; Postgres truncates names after "
-                    f"{MAX_IDENTIFIER_LENGTH}."
-                ),
+                message=f"The {label} {name!r} of {entity_name!r} {reason}.",
                 entity=entity,
                 suggestion="Shorten it if the project runs on Postgres.",
             )

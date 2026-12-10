@@ -124,6 +124,7 @@ class Code:
     ENTITY_INVALID_SOURCE_NAME = "entity.invalid_source_name"
     ENTITY_NAME_RESERVED_WORD = "entity.name_reserved_word"
     ENTITY_NAME_TOO_LONG = "entity.name_too_long"
+    ENTITY_NON_ASCII_NAME = "entity.non_ascii_name"
     ENTITY_UNUSUAL_DISPLAY_NAME = "entity.unusual_display_name"
     ENTITY_INVALID_DISPLAY_NAME = "entity.invalid_display_name"
 
