@@ -288,6 +288,17 @@ class SourceTableAdmin(GeneratedModelsMixin, ProjectFieldsMixin, admin.ModelAdmi
                 ),
             },
         ),
+        (
+            "Multi-active and kept hash columns",
+            {
+                "fields": [
+                    "multi_active_key",
+                    "multi_active_main_hashkey",
+                    "kept_hashed_columns",
+                ],
+                "classes": ["collapse"],
+            },
+        ),
     ]
 
 
@@ -619,6 +630,7 @@ class SatelliteColumnInline(ProjectFieldsMixin, admin.TabularInline):
         "target_column_name",
         "is_multi_active_key",
         "include_in_delta_detection",
+        "hashdiff_sort_order",
         "target_column_transformation",
         "target_column_datatype",
         "description",
@@ -1059,7 +1071,13 @@ class ReferenceTableSatelliteAssignmentInline(ProjectFieldsMixin, admin.TabularI
 
     model = ReferenceTableSatelliteAssignment
     extra = 1
-    fields = ["reference_satellite", "include_columns", "exclude_columns"]
+    fields = [
+        "reference_satellite",
+        "include_columns",
+        "exclude_columns",
+        "include_other",
+        "exclude_other",
+    ]
     autocomplete_fields = ["reference_satellite"]
     filter_horizontal = ["include_columns", "exclude_columns"]
 
@@ -1140,7 +1158,12 @@ class ReferenceTableSatelliteAssignmentAdmin(ProjectFieldsMixin, admin.ModelAdmi
         (
             "Column Control",
             {
-                "fields": ["include_columns", "exclude_columns"],
+                "fields": [
+                    "include_columns",
+                    "exclude_columns",
+                    "include_other",
+                    "exclude_other",
+                ],
                 "description": "Specify EITHER include OR exclude columns, not both. Leave both empty to include all columns.",
             },
         ),

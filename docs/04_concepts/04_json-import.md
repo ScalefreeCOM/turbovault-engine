@@ -112,6 +112,15 @@ reads, as `{source_system, table_name}`) round-trip too. The import writes a
 pre-stage after the tables it reads; a table it doesn't import is left out of
 `reads`. An export from before these existed leaves them unchanged.
 
+A table's multi-active setting (`multi_active_key`, `multi_active_main_hashkey`)
+and its `kept_hashed_columns` round-trip the same way, as does a satellite
+column's `hashdiff_sort_order`. A file without them leaves the project's
+values alone; `[]` or `{}` empties the lists and `kept_hashed_columns`, `null`
+the main hash key and the position. A reference table satellite's
+`include_columns` / `exclude_columns` list column names; a name that isn't a
+satellite column (the v1 view's hash diff, load end date or is-current flag)
+is stored as `include_other` / `exclude_other`.
+
 ### Options and settings
 
 The options of stages, hubs, links, satellites, PITs and snapshot controls

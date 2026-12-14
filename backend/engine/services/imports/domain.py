@@ -131,6 +131,13 @@ class DSourceTable:
     enable_ghost_records: Any = None
     sequence_column: Any = None
     delivery_method: Any = None
+    # The stage's multi-active setting: key columns and main hash key. None
+    # keeps what the table has; an empty list / string empties it.
+    multi_active_key: list[str] | None = None
+    multi_active_main_hashkey: str | None = None
+    # Hash columns kept for dbt models outside TurboVault (datavault4dbt's
+    # hashed_columns format). None keeps what the table has; {} empties it.
+    kept_hashed_columns: dict[str, Any] | None = None
     # The stage's or pre-stage's stored model outputs (see DModelOutput).
     outputs: dict[str, DModelOutput] | None = None
     columns: dict[str, DSourceColumn] = field(default_factory=dict)
@@ -303,6 +310,9 @@ class DSatelliteColumn:
     is_multi_active_key: bool = False
     include_in_delta_detection: bool = True
     sort_order: int | None = None
+    # Position in the hash diff where it differs from the column order. None
+    # keeps what the column has; CLEAR empties it (hashed in column order).
+    hashdiff_sort_order: Any = None
 
 
 @dataclass(slots=True)

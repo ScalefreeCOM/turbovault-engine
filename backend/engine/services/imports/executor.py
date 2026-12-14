@@ -926,6 +926,9 @@ class _Executor:
             enable_ghost_records=table_d.enable_ghost_records,
             sequence_column=table_d.sequence_column,
             delivery_method=table_d.delivery_method,
+            multi_active_key=table_d.multi_active_key,
+            multi_active_main_hashkey=table_d.multi_active_main_hashkey,
+            kept_hashed_columns=table_d.kept_hashed_columns,
         )
         obj, _ = self._upsert(
             SourceTable,
@@ -1960,6 +1963,7 @@ class _Executor:
                         target_column_datatype=col_d.target_column_datatype,
                         description=col_d.description,
                         column_sort_order=col_d.sort_order,
+                        hashdiff_sort_order=col_d.hashdiff_sort_order,
                     ),
                 },
                 existing=existing_columns.get(staging.pk),
@@ -2087,9 +2091,9 @@ class _Executor:
             names: list[str], cols: list[SatelliteColumn]
         ) -> list[SatelliteColumn]:
             # A column's effective name is its target override or, when absent,
-            # its staging column name.
-            wanted = set(names)
-            return [c for c in cols if _satellite_column_name(c) in wanted]
+            # its staging column name (in any case, as dbt compares them).
+            wanted = {name.lower() for name in names}
+            return [c for c in cols if _satellite_column_name(c).lower() in wanted]
 
         existing = (
             {}
@@ -2114,17 +2118,6 @@ class _Executor:
                 )
                 continue
 
-            path = ("satellite_assignments", sat.satellite_physical_name)
-            assignment, _ = self._upsert(
-                ReferenceTableSatelliteAssignment,
-                lookup={"reference_table": rt, "reference_satellite": sat},
-                values={},
-                existing=existing.get(sat.pk),
-                path=path,
-            )
-            existing[sat.pk] = assignment
-            seen_sat_pks.add(sat.pk)
-
             sat_columns = list(
                 SatelliteColumn.objects.filter(satellite=sat).select_related(
                     "staging_column__source_column",
@@ -2132,6 +2125,16 @@ class _Executor:
                     "staging_column__derived_column",
                 )
             )
+            # Names of payload columns link to them; others (the hash diff,
+            # load end date, is-current flag of the satellite's v1 view) are
+            # kept by name.
+            payload_names = {_satellite_column_name(c).lower() for c in sat_columns}
+            include_other = [
+                n for n in a.include_columns if n.lower() not in payload_names
+            ]
+            exclude_other = [
+                n for n in a.exclude_columns if n.lower() not in payload_names
+            ]
 
             # The model allows only one of include/exclude. Include wins.
             include = (
@@ -2142,6 +2145,20 @@ class _Executor:
                 if a.exclude_columns and not a.include_columns
                 else []
             )
+            path = ("satellite_assignments", sat.satellite_physical_name)
+            assignment, _ = self._upsert(
+                ReferenceTableSatelliteAssignment,
+                lookup={"reference_table": rt, "reference_satellite": sat},
+                values={
+                    "include_other": include_other,
+                    "exclude_other": exclude_other if not a.include_columns else [],
+                },
+                existing=existing.get(sat.pk),
+                path=path,
+            )
+            existing[sat.pk] = assignment
+            seen_sat_pks.add(sat.pk)
+
             for relation, columns in (
                 ("include_columns", include),
                 ("exclude_columns", exclude),

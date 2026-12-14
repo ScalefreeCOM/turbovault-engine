@@ -187,6 +187,9 @@ def validate_export(
     # Entities load from stages: not from a table whose stage is off
     result.merge(_validate_loaded_stages(project_export))
 
+    # Hash keys read from a stage: the stage computes them
+    result.merge(_validate_stage_hash_keys(project_export))
+
     # Validate hubs
     for hub in project_export.hubs:
         result.merge(_validate_hub(hub))
@@ -431,6 +434,66 @@ def _validate_loaded_stages(project_export: ProjectExport) -> ValidationResult:
     return result
 
 
+def _stage_hash_keys(stage: StageDefinition) -> set[str]:
+    """The hash keys a stage computes (lowercased): its Hubs' and Links', and
+    the ones kept for dbt models outside TurboVault."""
+    return {hashkey.hashkey_name.lower() for hashkey in stage.hashkeys} | {
+        kept.name.lower() for kept in stage.kept_hashed_columns if not kept.is_hashdiff
+    }
+
+
+def _validate_stage_hash_keys(project_export: ProjectExport) -> ValidationResult:
+    """Hash keys read from a stage that the stage doesn't compute.
+
+    A stage computes the hash keys of the Hubs and Links loading from it. A
+    satellite reads its parent's hash key from its stage: on a table its
+    parent doesn't load from, the stage lacks it and dbt fails. The same for
+    the hash key a stage's multi-active setting names. Satellite and Hub may
+    need different stages: one error per satellite.
+    """
+    result = ValidationResult()
+    computed = {
+        stage.stage_name: _stage_hash_keys(stage) for stage in project_export.stages
+    }
+    for sat in project_export.satellites:
+        names = computed.get(sat.stage_name)
+        if names is None or not sat.parent_hashkey:
+            continue
+        if sat.parent_hashkey.lower() not in names:
+            parent = f"{sat.parent_entity_type.capitalize()} '{sat.parent_entity}'"
+            result.add_error(
+                entity_type="satellite",
+                entity_name=sat.satellite_name,
+                field="parent_entity",
+                message=(
+                    f"Satellite '{sat.satellite_name}' loads from "
+                    f"'{sat.source_system}.{sat.source_table}', which {parent} "
+                    f"doesn't load from: its stage doesn't compute the hash key "
+                    f"'{sat.parent_hashkey}'. Map the {sat.parent_entity_type}'s "
+                    "keys to that table too"
+                ),
+                code="validate.stage.missing_hashkey",
+            )
+    for stage in project_export.stages:
+        config = stage.multi_active_config
+        if config is None:
+            continue
+        if config.main_hashkey_column.lower() not in computed[stage.stage_name]:
+            result.add_error(
+                entity_type="stage",
+                entity_name=stage.stage_name,
+                field="multi_active_config",
+                message=(
+                    f"Stage '{stage.stage_name}': the multi-active setting names "
+                    f"the hash key '{config.main_hashkey_column}', which the stage "
+                    "doesn't compute. Set the table's main hash key to one a Hub "
+                    "or Link loading from it has"
+                ),
+                code="validate.stage.missing_hashkey",
+            )
+    return result
+
+
 def _validate_stage(stage: StageDefinition) -> ValidationResult:
     """Validate a stage definition."""
     result = ValidationResult()
@@ -444,7 +507,7 @@ def _validate_stage(stage: StageDefinition) -> ValidationResult:
             code="STG_001",
         )
 
-    if not stage.hashkeys and not stage.hashdiffs:
+    if not stage.hashkeys and not stage.hashdiffs and not stage.kept_hashed_columns:
         result.add_warning(
             entity_type="stage",
             entity_name=stage.stage_name,
@@ -750,6 +813,26 @@ def _validate_satellite(satellite: SatelliteDefinition) -> ValidationResult:
             field="columns",
             message="Satellite has no payload columns defined",
             code="SAT_003",
+        )
+
+    # A satellite with a hash diff hashes at least one column: without, its
+    # stage computes no hash diff and the satellite can't load
+    if (
+        satellite.satellite_type != "non_historized"
+        and satellite.columns
+        and not any(column.include_in_delta_detection for column in satellite.columns)
+    ):
+        result.add_error(
+            entity_type="satellite",
+            entity_name=satellite.satellite_name,
+            field="columns",
+            message=(
+                f"Satellite '{satellite.satellite_name}' has no column in delta "
+                "detection, so its stage computes no hash diff for it and the "
+                "satellite can't load. Include at least one column in delta "
+                "detection"
+            ),
+            code="validate.satellite.no_hashdiff_columns",
         )
 
     # Standard satellites should have hashdiff

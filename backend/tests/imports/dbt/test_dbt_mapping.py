@@ -627,6 +627,30 @@ def test_satellite_models_off_the_patterns_keep_their_names(tmp_path):
     assert sat.outputs["satellite_v1"].model_name == "sat_customer_current"
 
 
+@pytest.mark.parametrize("written", ["", "add_is_current_flag: null\n"])
+def test_a_v1_view_without_the_flag_has_datavault4dbts_default(tmp_path, written):
+    """Left out or passed as none, add_is_current_flag is datavault4dbt's false."""
+    v1 = model(
+        "customer_s_v1",
+        dv(
+            "sat_v1",
+            "sat_v0: customer_s_v0\nhashkey: hk_customer_h\nhashdiff: hashdiff\n"
+            + written,
+        ),
+    )
+    path = write_manifest(
+        tmp_path,
+        [STG_CUSTOMER, STG_ORDERS, CUSTOMER_H, CUSTOMER_S_V0, v1],
+        [CUSTOMER, ORDERS],
+    )
+
+    domain, _ = map_manifest(path)
+
+    sat = domain.satellites["customer_s"]
+    assert sat.v1_add_is_current_flag is False
+    assert sat.v1_include_payload is True
+
+
 def test_a_satellite_without_a_v1_view_says_so(tmp_path):
     path = write_manifest(
         tmp_path,

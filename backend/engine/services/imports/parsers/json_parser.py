@@ -259,6 +259,17 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
                 delivery_method=_optional(table_def, "delivery_method"),
                 outputs=_outputs(table_def),
             )
+            # Exports from before these existed don't carry them; the table
+            # then keeps what it has.
+            given = table_def.model_fields_set
+            if "multi_active_key" in given:
+                table.multi_active_key = list(table_def.multi_active_key)
+            if "multi_active_main_hashkey" in given:
+                table.multi_active_main_hashkey = (
+                    table_def.multi_active_main_hashkey or ""
+                )
+            if "kept_hashed_columns" in given:
+                table.kept_hashed_columns = dict(table_def.kept_hashed_columns)
             # Exports from before pre-stages existed don't carry it; the table
             # then keeps its type.
             if "table_type" in table_def.model_fields_set:
@@ -573,6 +584,7 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
                     is_multi_active_key=col_def.is_multi_active_key,
                     include_in_delta_detection=col_def.include_in_delta_detection,
                     sort_order=i + 1,
+                    hashdiff_sort_order=_optional(col_def, "hashdiff_sort_order"),
                 )
             )
         model.satellites[sat_def.satellite_name] = sat

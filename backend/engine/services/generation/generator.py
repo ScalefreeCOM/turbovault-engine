@@ -1124,6 +1124,9 @@ class DbtProjectGenerator:
                     yaml_template=yaml_template,
                     context=_stage_context(stage),
                     model_config=model_config,
+                    # A workspace's stage template from before they existed
+                    # leaves the kept hash columns out.
+                    references=[kept.name for kept in stage.kept_hashed_columns],
                 )
                 if content is not None:
                     self._check_prestage_support(stage, content)

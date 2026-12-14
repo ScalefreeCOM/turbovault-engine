@@ -24,6 +24,7 @@ deep-link errors; the CLI groups them in summary tables.
 | `validate.stage.uses_load_column` | A hash key or satellite maps the column the stage's record source or load date is read from (warning). datavault4dbt turns that column into the stage's `rsrc`/`ldts` and doesn't pass it on, so the model fails. | Map another column, or set the datavault4dbt variable `copy_rsrc_ldts_input_columns` to keep it. |
 | `validate.stage.duplicate_hashdiff` | Two satellites of one stage name their hash diff alike but hash different columns, e.g. through a stored hash diff name. The stage can compute only one column of that name. | Give one satellite its own hash diff name. |
 | `validate.stage.duplicate_hashkey` (warning) | Two hubs or links that one stage loads name their hash key alike but hash different columns. The stage computes the column once, for the first (hubs by name, then links by name); the other gets that hash. | Give one of them its own hash key name. |
+| `validate.stage.missing_hashkey` | A satellite's stage doesn't compute the satellite's parent hash key (no Hub or Link that hashes it loads from the stage), or the stage's multi-active setting names a main hash key the stage doesn't compute. The satellite would load NULL keys. | Load the parent Hub (or Link) from the satellite's stage, or change the table's `multi_active_main_hashkey`. |
 | `validate.reference_table.satellite_without_v1` | A reference table reads the v1 view of a satellite that gets none (its own `create_v1_view`, or the project's `generate_satellite_v1_views`) (warning). | Turn the satellite's v1 view on. |
 | `validate.model.duplicate_name` | Two models of the project have one name (compared case-insensitively), e.g. a stored stage name equal to a hub's; pre-stages count, being models of the dbt project, but pre-stages may share a name (several stages reading one model). dbt refuses duplicate model names. | Rename one of them: its model output's name, or the entity. |
 | `validate.model.invalid_name` | A model name can't name a file inside the project (slashes, `..`). Generation writes nothing for it. | Rename the model or the entity. |
@@ -40,6 +41,7 @@ deep-link errors; the CLI groups them in summary tables.
 | `validate.satellite.no_stage` | A satellite has no associated stage. | Confirm the satellite's source table feeds a stage. |
 | `validate.satellite.no_columns` | A satellite has no columns (warning). | Add at least one satellite column. |
 | `validate.satellite.no_hashdiff` | A standard satellite has no hashdiff column name (warning). | Set a hashdiff naming pattern. |
+| `validate.satellite.no_hashdiff_columns` | A standard satellite has columns, but none in delta detection: its hash diff hashes nothing. | Turn on delta detection for the satellite's columns. |
 | `validate.pit.no_satellites` | A PIT references no satellites. | Add at least one satellite to the PIT. |
 | `validate.pit.no_snapshot_logic` | A PIT has no snapshot-control logic. | Pick a snapshot control logic column. |
 | `validate.pit.no_tracked_entity` | A PIT has neither a tracked hub nor link. | Set `tracked_hub` or `tracked_link`. |

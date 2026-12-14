@@ -193,6 +193,27 @@ class ReferenceTableSatelliteAssignment(models.Model):
         help_text="Specific columns to exclude (only used if include_columns is empty)",
     )
 
+    # Columns of the satellite's v1 view that aren't payload columns: its hash
+    # diff, load end date, is-current flag (datavault4dbt's include/exclude
+    # take any column of the view).
+    include_other = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "Other columns of the satellite's v1 view to include (hash diff, "
+            "load end date, is-current flag), by name"
+        ),
+    )
+
+    exclude_other = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "Other columns of the satellite's v1 view to exclude (hash diff, "
+            "load end date, is-current flag), by name"
+        ),
+    )
+
     created_at = models.DateTimeField(
         auto_now_add=True, help_text="Timestamp when the assignment was created"
     )

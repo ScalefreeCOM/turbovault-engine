@@ -317,6 +317,29 @@ class SourceTableDef(BaseModel):
     enable_ghost_records: bool | None = None
     sequence_column: str | None = None
     delivery_method: Literal["single_batch", "multi_batch"] | None = None
+    multi_active_key: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Multi-active table: the columns telling apart the rows active at "
+            "once for one key (the stage's multi_active_config). Empty: taken "
+            "from the table's multi-active satellite, if any"
+        ),
+    )
+    multi_active_main_hashkey: str | None = Field(
+        default=None,
+        description=(
+            "The hash key the rows are active for. Empty: the parent hash key "
+            "of the table's multi-active satellite"
+        ),
+    )
+    kept_hashed_columns: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Hash keys and hash diffs the stage computes for dbt models outside "
+            "TurboVault, in datavault4dbt's hashed_columns format; written "
+            "unless an entity derives a column of that name"
+        ),
+    )
     description: str | None = None
     columns: list[SourceColumnDef] = Field(default_factory=list)
     derived_columns: list[SourceDerivedColumnDef] = Field(
@@ -783,6 +806,28 @@ class StageHashdiffDef(BaseModel):
     )
 
 
+class KeptHashColumnDef(BaseModel):
+    """
+    A hash column the stage computes for dbt models outside TurboVault.
+
+    Kept from an imported dbt project (the source table's
+    ``kept_hashed_columns``) and written as it is, unless an entity derives a
+    column of that name.
+    """
+
+    name: str = Field(description="Name of the hash column")
+    is_hashdiff: bool = Field(
+        default=False, description="A hash diff (else a hash key)"
+    )
+    columns: list[str] = Field(
+        default_factory=list, description="The columns it hashes, in order"
+    )
+    exclude_columns: bool = Field(
+        default=False,
+        description="A hash diff of all columns but these (datavault4dbt's exclude_columns)",
+    )
+
+
 class DerivedColumnDef(BaseModel):
     """
     Derived column definition within a stage model.
@@ -883,15 +928,27 @@ class StageDefinition(BaseModel):
         default_factory=list, description="All hashdiffs to compute in this stage"
     )
 
+    # Hash columns kept for dbt models outside TurboVault
+    kept_hashed_columns: list[KeptHashColumnDef] = Field(
+        default_factory=list,
+        description=(
+            "Hash columns no entity derives, kept for dbt models outside "
+            "TurboVault (from the source table)"
+        ),
+    )
+
     # Prejoins applied in this stage
     prejoins: list[PrejoinDefinitionExport] = Field(
         default_factory=list, description="Prejoins applied in this stage"
     )
 
-    # Multi-active configuration (if any multi-active satellite uses this source)
+    # Multi-active configuration: the table's, else its multi-active satellite's
     multi_active_config: MultiActiveConfig | None = Field(
         None,
-        description="Multi-active key config if a multi-active satellite uses this source",
+        description=(
+            "The stage's multi-active setting: the source table's, else taken "
+            "from its multi-active satellite"
+        ),
     )
 
     # Derived columns (transformations or renames needed for satellite processing)
@@ -923,6 +980,13 @@ class SatelliteColumnDef(BaseModel):
     )
     include_in_delta_detection: bool = Field(
         default=True, description="Whether to include in hashdiff calculation"
+    )
+    hashdiff_sort_order: int | None = Field(
+        default=None,
+        description=(
+            "Position in the hash diff where it differs from the column order. "
+            "None: hashed in column order, after the positioned columns"
+        ),
     )
     target_column_transformation: str | None = Field(
         None, description="Optional transformation expression"

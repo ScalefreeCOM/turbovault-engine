@@ -401,6 +401,38 @@ def as_bool(value: Any, default: bool) -> bool:
     return default
 
 
+# The defaults of the boolean parameters the import reads, as datavault4dbt's
+# signatures set them (the same in 1.x and 2.x; a test checks them against the
+# package's macro headers). An argument the model leaves out, or passes as
+# none (``metadata.get('add_is_current_flag')``), means the macro's default.
+BOOLEAN_DEFAULTS: dict[str, dict[str, bool]] = {
+    "stage": {"include_source_columns": True, "enable_ghost_records": True},
+    "hub": {"disable_hwm": False},
+    "link": {"disable_hwm": False},
+    "nh_link": {"disable_hwm": False, "source_is_single_batch": False},
+    "sat_v0": {"disable_hwm": False, "source_is_single_batch": False},
+    "ma_sat_v0": {"disable_hwm": False, "source_is_single_batch": False},
+    "ref_sat_v0": {"disable_hwm": False, "source_is_single_batch": False},
+    "nh_sat": {"source_is_single_batch": False},
+    "sat_v1": {"add_is_current_flag": False, "include_payload": True},
+    "ma_sat_v1": {"add_is_current_flag": False},
+    "ref_sat_v1": {"add_is_current_flag": False},
+    "eff_sat_v0": {"disable_hwm": False},
+    "rec_track_sat": {"disable_hwm": False},
+    "pit": {"refer_to_ghost_records": True, "snapshot_optimization": False},
+}
+
+
+def flag(params: dict[str, Any], macro: str, parameter: str) -> bool:
+    """A boolean parameter of a call, the macro's default when not given.
+
+    A parameter the macro doesn't take (``disable_hwm`` of a reference Hub)
+    reads as false when not given.
+    """
+    default = BOOLEAN_DEFAULTS.get(macro, {}).get(parameter, False)
+    return as_bool(params.get(parameter), default)
+
+
 def normalize_source_models(
     value: Any, defaults: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:

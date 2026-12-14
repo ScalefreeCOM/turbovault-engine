@@ -4,6 +4,8 @@ The one handover document for the TurboVault Studio team: every change to the En
 generation, import/export and issue codes that Studio may need to reflect in its UI. Each Engine pull
 request that changes something Studio-relevant updates this file.
 
+**Handed over.** Changes after item 36 are in [`STUDIO_INTEGRATION_NOTES_2.md`](STUDIO_INTEGRATION_NOTES_2.md).
+
 **Status markers:** **Released** (in an Engine release) · **Merged** (on `main`, not yet released) ·
 **In review** (open pull request) · **Planned** (decided, not implemented; field names may still change; the
 section is completed when the Engine change lands). Items 1–3 were released in 0.24.0, items 4–29 in 0.25.0 (item 1 was reworked in 0.25.0).

@@ -311,6 +311,52 @@ class BusinessVaultMapping:
 
     # -- satellites by model ------------------------------------------------
 
+    def _check_view_columns(
+        self, model: DbtModel, satellite_name: str, columns: dict[str, list[str]]
+    ) -> None:
+        """Note include/exclude names no column of the satellite's v1 view has.
+
+        The view has the payload and the satellite's own columns: hash diff,
+        load end date, is-current flag. A name it lacks is kept as written
+        (dbt may know it), with a warning.
+        """
+        satellite = self.domain.satellites.get(satellite_name)
+        if satellite is None:
+            return
+        project_vars = self.index.artifacts.project_vars
+        known = {
+            str(name).lower()
+            for name in (
+                *(c.source_column_name for c in satellite.columns),
+                *(c.target_column_name for c in satellite.columns),
+                satellite.hashdiff_name,
+                satellite.hashdiff_alias,
+                satellite.v1_ledts_alias,
+                project_vars.get("datavault4dbt.ledts_alias") or "ledts",
+                project_vars.get("datavault4dbt.is_current_col_alias") or "is_current",
+                project_vars.get("datavault4dbt.ldts_alias") or "ldts",
+                project_vars.get("datavault4dbt.rsrc_alias") or "rsrc",
+            )
+            if isinstance(name, str) and name
+        }
+        unknown = [
+            name
+            for name in (*columns["include"], *columns["exclude"])
+            if name.lower() not in known
+        ]
+        if unknown:
+            self._issue(
+                model,
+                "warning",
+                Code.DBT_COLUMN_UNKNOWN,
+                f"Reference table '{model.name}': satellite '{satellite_name}' "
+                "has no column "
+                + ", ".join(f"'{name}'" for name in unknown)
+                + " (payload, hash diff, load end date, is-current flag); kept "
+                "as written",
+                parameter="ref_satellites",
+            )
+
     def _satellite_of(self, model_name: str) -> str | None:
         found = self._sats_by_model.get(model_name)
         if found is None:
@@ -508,6 +554,7 @@ class BusinessVaultMapping:
                     )
                 self._skip("reference_table", model.name, reason)
                 return
+            self._check_view_columns(model, satellite, columns)
             assignments.append(
                 DRefSatAssignment(
                     satellite_name=satellite,

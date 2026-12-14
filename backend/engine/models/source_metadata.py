@@ -292,6 +292,41 @@ class SourceTable(models.Model):
         ),
     )
 
+    # Multi-active: the table delivers several rows per key that are active
+    # at once (datavault4dbt's multi_active_config of the stage).
+    multi_active_key = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "Columns telling apart the rows active at once for one key "
+            "(datavault4dbt's multi_active_key). Set: the table is "
+            "multi-active. Empty: the stage takes the key of its multi-active "
+            "satellite, if it has one"
+        ),
+    )
+
+    multi_active_main_hashkey = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=(
+            "The hash key the rows are active for (datavault4dbt's "
+            "main_hashkey_column). Empty: the parent hash key of the table's "
+            "multi-active satellite"
+        ),
+    )
+
+    kept_hashed_columns = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Hash keys and hash diffs the stage computes for dbt models outside "
+            "TurboVault, in datavault4dbt's hashed_columns format; written into "
+            "the stage unless an entity derives a column of that name. Set by "
+            "the dbt import"
+        ),
+    )
+
     delivery_method = models.CharField(
         max_length=20,
         choices=DeliveryMethod.choices,
