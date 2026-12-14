@@ -339,11 +339,13 @@ def _without_left_out_keys(
     if len(hashkeys) == len(stage.hashkeys) and len(hashdiffs) == len(stage.hashdiffs):
         return stage
     update: dict[str, object] = {"hashkeys": hashkeys, "hashdiffs": hashdiffs}
-    kept_hashkeys = {hashkey.hashkey_name for hashkey in hashkeys}
+    kept_hashkeys = {hashkey.hashkey_name.lower() for hashkey in hashkeys} | {
+        kept.name.lower() for kept in stage.kept_hashed_columns if not kept.is_hashdiff
+    }
     multi_active = stage.multi_active_config
     if (
         multi_active is not None
-        and multi_active.main_hashkey_column not in kept_hashkeys
+        and multi_active.main_hashkey_column.lower() not in kept_hashkeys
     ):
         update["multi_active_config"] = None
     return stage.model_copy(update=update)

@@ -24,6 +24,7 @@ from engine.services.export.models import (
     HubColumnMapping,
     HubDefinition,
     HubSourceInfo,
+    KeptHashColumnDef,
     LinkColumnMapping,
     LinkDefinition,
     LinkHubReferenceDefinition,
@@ -88,6 +89,67 @@ def _column_description(
     if not own and not inherited:
         return None
     return ColumnDescriptionDef(description=own or None, source_description=inherited)
+
+
+def _parent_hashkey(satellite) -> str:
+    """The hash key of a satellite's parent, Hub or Link ("" without)."""
+    if satellite.parent_hub is not None:
+        return satellite.parent_hub.hub_hashkey_name or ""
+    if satellite.parent_link is not None:
+        return satellite.parent_link.link_hashkey_name or ""
+    return ""
+
+
+def _hashdiff_position(column) -> tuple[bool, int, int]:
+    """A satellite column's place in its hash diff: by its own position
+    (``hashdiff_sort_order``), the columns without one after, in column order."""
+    return (
+        column.hashdiff_sort_order is None,
+        column.hashdiff_sort_order or 0,
+        column.column_sort_order or 0,
+    )
+
+
+def _kept_hashed_columns(
+    table: SourceTable,
+    hashkeys: list[StageHashkeyDef],
+    hashdiffs: list[StageHashdiffDef],
+) -> list[KeptHashColumnDef]:
+    """The table's kept hash columns that no entity derives, in stored order.
+
+    Stored in datavault4dbt's hashed_columns format: a hash key is a list of
+    columns (or one column), a hash diff a mapping with ``is_hashdiff``.
+    """
+    derived = {h.hashkey_name.lower() for h in hashkeys} | {
+        h.hashdiff_name.lower() for h in hashdiffs
+    }
+    kept: list[KeptHashColumnDef] = []
+    for name, spec in (table.kept_hashed_columns or {}).items():
+        if str(name).lower() in derived:
+            continue
+        if isinstance(spec, dict):
+            columns = spec.get("columns") or []
+            kept.append(
+                KeptHashColumnDef(
+                    name=str(name),
+                    is_hashdiff=bool(spec.get("is_hashdiff")),
+                    columns=[str(c) for c in _as_list(columns)],
+                    exclude_columns=bool(spec.get("exclude_columns")),
+                )
+            )
+        else:
+            kept.append(
+                KeptHashColumnDef(
+                    name=str(name), columns=[str(c) for c in _as_list(spec)]
+                )
+            )
+    return kept
+
+
+def _as_list(value) -> list:
+    if value is None:
+        return []
+    return list(value) if isinstance(value, list | tuple) else [value]
 
 
 def _prejoin_origin(staging_column: StagingColumn) -> tuple[str | None, str | None]:
@@ -266,6 +328,11 @@ class ModelBuilder:
                         enable_ghost_records=table.enable_ghost_records,
                         sequence_column=table.sequence_column or None,
                         delivery_method=table.delivery_method or None,
+                        multi_active_key=list(table.multi_active_key or []),
+                        multi_active_main_hashkey=(
+                            table.multi_active_main_hashkey or None
+                        ),
+                        kept_hashed_columns=dict(table.kept_hashed_columns or {}),
                         description=table.description or None,
                         columns=columns,
                         derived_columns=derived_columns,
@@ -560,7 +627,10 @@ class ModelBuilder:
             # Get hashdiffs from satellites that use this source table
             hashdiffs = self._get_hashdiffs_for_source_table(table)
 
-            # Get multi-active config if any multi-active satellite uses this table
+            # Hash columns kept for dbt models outside TurboVault
+            kept_hashed_columns = _kept_hashed_columns(table, hashkeys, hashdiffs)
+
+            # The table's multi-active setting, else its multi-active satellite's
             multi_active_config = self._get_multi_active_config_for_source_table(table)
 
             # Get prejoins that use this source table
@@ -606,6 +676,7 @@ class ModelBuilder:
                     missing_columns=[col for col in columns if col.is_missing],
                     hashkeys=hashkeys,
                     hashdiffs=hashdiffs,
+                    kept_hashed_columns=kept_hashed_columns,
                     prejoins=prejoins,
                     multi_active_config=multi_active_config,
                     derived_columns=derived_columns,
@@ -665,10 +736,11 @@ class ModelBuilder:
 
         result = []
         for sat in satellites:
-            # Get columns that should be included in hashdiff
+            # The columns in delta detection, in hash diff order: a column's
+            # own position where it has one, then the others in column order
             hashdiff_columns = [
                 col.target_column_name or col.staging_column.physical_name
-                for col in sat.columns.order_by("column_sort_order")
+                for col in sorted(sat.columns.all(), key=_hashdiff_position)
                 if col.include_in_delta_detection
             ]
 
@@ -720,46 +792,43 @@ class ModelBuilder:
     def _get_multi_active_config_for_source_table(
         self, source_table: SourceTable
     ) -> MultiActiveConfig | None:
-        """
-        Get multi-active configuration if any multi-active satellite uses this source table.
+        """The stage's multi-active setting (datavault4dbt's multi_active_config).
 
-        Takes config from the first multi-active satellite found for this table.
-        Returns None if no multi-active satellite exists.
+        The table's own (its key columns and the hash key the rows are active
+        for); what it leaves empty comes from the table's multi-active
+        satellite: its multi-active key columns, its parent's hash key (Hub or
+        Link). None when neither gives both.
         """
         from engine.models import Satellite
 
-        # Find multi-active satellites for this source table
-        multi_active_sat = (
+        satellite = (
             Satellite.objects.filter(
                 source_table=source_table,
                 satellite_type=Satellite.SatelliteType.MULTI_ACTIVE,
             )
-            .select_related("parent_hub")
+            .select_related("parent_hub", "parent_link")
             .prefetch_related("columns__staging_column")
+            .order_by("satellite_physical_name")
             .first()
         )
-
-        if not multi_active_sat:
-            return None
-
-        # Get multi-active key columns
-        ma_key_columns = [
-            col.target_column_name or col.staging_column.physical_name
-            for col in multi_active_sat.columns.all()
-            if col.is_multi_active_key
-        ]
-
-        # Get parent hashkey
-        main_hashkey = ""
-        if multi_active_sat.parent_hub and multi_active_sat.parent_hub.hub_hashkey_name:
-            main_hashkey = multi_active_sat.parent_hub.hub_hashkey_name
-        # Future: handle parent_link.link_hashkey_name
-
-        if ma_key_columns and main_hashkey:
+        keys = [str(key) for key in source_table.multi_active_key or []]
+        main_hashkey = source_table.multi_active_main_hashkey or ""
+        if satellite is not None:
+            if not keys:
+                keys = [
+                    col.target_column_name or col.staging_column.physical_name
+                    for col in sorted(
+                        satellite.columns.all(),
+                        key=lambda col: col.column_sort_order or 0,
+                    )
+                    if col.is_multi_active_key
+                ]
+            if not main_hashkey:
+                main_hashkey = _parent_hashkey(satellite)
+        if keys and main_hashkey:
             return MultiActiveConfig(
-                multi_active_key=ma_key_columns, main_hashkey_column=main_hashkey
+                multi_active_key=keys, main_hashkey_column=main_hashkey
             )
-
         return None
 
     def _replace_transformation_placeholders(
@@ -1425,6 +1494,7 @@ class ModelBuilder:
                         target_column_name=col.target_column_name,
                         is_multi_active_key=col.is_multi_active_key,
                         include_in_delta_detection=col.include_in_delta_detection,
+                        hashdiff_sort_order=col.hashdiff_sort_order,
                         target_column_transformation=col.target_column_transformation,
                         target_column_datatype=col.target_column_datatype or None,
                         description=col.description or None,
@@ -1813,15 +1883,16 @@ class ModelBuilder:
             # Build satellite assignments
             satellite_assignments = []
             for assignment in ref_table.satellite_assignments.all():
-                # Effective name is the target override or the staging column name.
+                # Effective name is the target override or the staging column
+                # name; then the other columns of the v1 view, by name
                 include_cols = [
                     col.target_column_name or col.staging_column.physical_name
                     for col in assignment.include_columns.all()
-                ]
+                ] + [str(name) for name in assignment.include_other or []]
                 exclude_cols = [
                     col.target_column_name or col.staging_column.physical_name
                     for col in assignment.exclude_columns.all()
-                ]
+                ] + [str(name) for name in assignment.exclude_other or []]
 
                 satellite_assignments.append(
                     ReferenceTableSatelliteAssignment(

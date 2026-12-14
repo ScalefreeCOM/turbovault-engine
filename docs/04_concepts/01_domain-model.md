@@ -124,6 +124,9 @@ prepares data for its stage (see [Pre-stages](#35-pre-stages)).
 | enable_ghost_records         | boolean    |          | Whether the stage adds ghost records. Empty inherits. |
 | sequence_column              | string     |          | Column holding a sequence number from the extraction (datavault4dbt `sequence`). |
 | delivery_method              | string     |          | `single_batch` or `multi_batch`. Empty inherits (see [Delivery method](#delivery-method)). |
+| multi_active_key             | list[string] |        | The table is multi-active: the columns that tell a key's rows apart (datavault4dbt `multi_active_config.multi_active_key`). Empty: taken from the table's multi-active satellite. See [Multi-active tables](#multi-active-tables). |
+| multi_active_main_hashkey    | string     |          | The hash key the multi-active rows belong to (`main_hashkey_column`). Empty: the multi-active satellite's parent hash key. |
+| kept_hashed_columns          | object     |          | Hash columns the stage computes for dbt models outside TurboVault, in datavault4dbt's `hashed_columns` format. Set by the dbt import (spec D41); written into the stage after the entities' hash columns, unless an entity computes a column of that name. |
 | description                  | string     |          | Optional description; written to `sources.yml` and the stage's model YAML. |
 | created_at                   | datetime   | ✓       | Timestamp when the record was created.                              |
 | updated_at                   | datetime   | ✓       | Timestamp when the record was last updated.                         |
@@ -168,6 +171,16 @@ single-batch data use datavault4dbt's faster single-batch logic
 (`source_is_single_batch: true`): standard, multi-active, non-historized and
 reference satellites from their stage; non-historized links when every source
 is single-batch; effectivity satellites from the stage they read.
+
+**Multi-active tables**
+
+A stage of a multi-active table holds several rows per key and load
+(datavault4dbt `multi_active_config`). The stage gets the setting from
+`multi_active_key` and `multi_active_main_hashkey`; what they leave empty comes
+from the table's first multi-active satellite (by name): its columns marked
+`is_multi_active_key`, in column order, and its parent's hash key (a hub's or a
+link's). The stage is multi-active only when both are known. The main hash key
+must be one the stage computes (`validate.stage.missing_hashkey`).
 
 - `source_table` **has many** `source_column`.
 - `prejoin_definition` references `source_table` as source and target.
@@ -593,7 +606,7 @@ Represents a Data Vault satellite attached to either a hub or a link.
 | hashdiff_alias          | string     |          | The hash diff column's name inside the satellite when it differs from the stage's, e.g. one uniform `hashdiff` in every satellite (datavault4dbt `src_hashdiff: {source_column, alias}`). The v1 view reads the alias. |
 | create_v1_view          | boolean    |          | Whether the satellite gets a v1 view (load end dates). Empty: the project's `generate_satellite_v1_views`. Standard, multi-active and reference satellites only. |
 | v1_ledts_alias          | string     |          | The v1 view's load end date column (`ledts_alias`). Empty: datavault4dbt's variable. |
-| v1_add_is_current_flag  | boolean    | ✓        | Whether the v1 view adds an `is_current` flag (default `true`, as always generated). |
+| v1_add_is_current_flag  | boolean    | ✓        | Whether the v1 view adds an `is_current` flag (default `true`, as always generated; a dbt import takes datavault4dbt's default, `false`, for a view that leaves it out). |
 | v1_include_payload      | boolean    | ✓        | Whether the v1 view of a standard satellite includes the payload (default `true`). |
 | created_at              | datetime   | ✓       | Timestamp when the record was created.                                                                                                                                |
 | updated_at              | datetime   | ✓       | Timestamp when the record was last updated.                                                                                                                           |
@@ -627,6 +640,7 @@ Maps source columns into a satellite, with extra semantics.
 | column_sort_order            | int        | ✓       | 1-based position of this column within the satellite. Unique per satellite. Auto-assigned on creation (next available integer). Controls the order of columns in generated hashdiff lists (stage `.sql`) and payload lists (satellite `.sql`/`.yml`). |
 | is_multi_active_key          | boolean    | ✓       | Indicates if this column is part of the multi-active key (default:`false`).                                               |
 | include_in_delta_detection   | boolean    | ✓       | If `true`, column is included in hashdiff/delta detection; if `false`, it is excluded (default: `true`).              |
+| hashdiff_sort_order          | int        |         | Optional 1-based position of this column in the hash diff, where it differs from `column_sort_order`. Columns without one follow in `column_sort_order`. datavault4dbt doesn't sort a hash diff's columns, so their order is part of its value. |
 | target_column_name           | string     |          | Optional target column name for renaming; default is the physical source column name.                                       |
 | target_column_transformation | string     |          | Optional transformation expression used to derive this column (e.g. placeholders, functions, or COALESCE-like expressions). |
 | target_column_datatype | string |  | Data type of the transformed value, needed by datavault4dbt for an expression. Defaults to the source column's data type. |
@@ -733,11 +747,14 @@ Assigns reference satellites to a reference table and controls column inclusion/
 | reference_satellite_id                  | identifier | ✓ (FK)  | FK to `satellite.satellite_id`; must refer to a satellite of type `reference`. |
 | include_columns                         | list[id]   |          | Optional list of `satellite_column.satellite_column_id` to explicitly include.   |
 | exclude_columns                         | list[id]   |          | Optional list of `satellite_column.satellite_column_id` to explicitly exclude.   |
+| include_other                           | list[string] |        | Columns of the satellite's v1 view that aren't satellite columns (its hash diff, load end date, is-current flag), included by name. |
+| exclude_other                           | list[string] |        | The same, excluded by name.                                                        |
 | created_at                              | datetime   | ✓       | Timestamp when the record was created.                                             |
 | updated_at                              | datetime   | ✓       | Timestamp when the record was last updated.                                        |
 
 > **Rule of thumb:** If `include_columns` is non-empty, only those columns are included.
 > If `include_columns` is empty and `exclude_columns` is set, all except the excluded ones are included.
+> `include_other` / `exclude_other` add their names to the include or exclude list.
 
 **Relationships**
 

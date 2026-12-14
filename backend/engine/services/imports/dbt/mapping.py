@@ -42,8 +42,8 @@ from engine.services.imports.dbt.conventions import (
     model_tags,
 )
 from engine.services.imports.dbt.datavault4dbt import (
-    as_bool,
     as_list,
+    flag,
     normalize_derived_columns,
     normalize_hashdiff,
     normalize_hashed_columns,
@@ -193,6 +193,59 @@ _SATELLITE_DESCRIPTION_KINDS = (
     "Non_historized",
     "Non-historized",
 )
+
+
+# A select of all columns (``select distinct *``, ``t.*``, dbt_utils.star())
+_READS_ALL = re.compile(
+    r"\bselect\s+(?:distinct\s+|top\s+\d+\s+)?(?:\w+\.)?\*|\bstar\s*\(",
+    re.IGNORECASE,
+)
+
+
+def _reads(node: dict[str, Any], column: re.Pattern[str]) -> bool:
+    """Whether a dbt node may read a column of the model it depends on: it
+    names the column, or selects all columns."""
+    text = _node_text(node)
+    return bool(column.search(text) or _READS_ALL.search(text))
+
+
+def _node_text(node: dict[str, Any]) -> str:
+    """What a dbt node reads columns in: its code, and a test's column and
+    arguments."""
+    meta = node.get("test_metadata") or {}
+    return " ".join(
+        [
+            str(node.get("raw_code") or ""),
+            str(node.get("column_name") or ""),
+            str(meta.get("kwargs") or ""),
+        ]
+    )
+
+
+def _hub_order(
+    hashed: list[str], groups: list[list[str] | None], tail: list[str]
+) -> list[int] | None:
+    """The order of the Hubs' key groups that, followed by ``tail``, gives
+    ``hashed``; None when no order does (all lowercased)."""
+    if any(group is None for group in groups):
+        return None
+    if tail:
+        if hashed[-len(tail) :] != tail:
+            return None
+        hashed = hashed[: -len(tail)]
+    order: list[int] = []
+    unused = list(range(len(groups)))
+    while hashed:
+        for index in unused:
+            group = groups[index] or []
+            if group and hashed[: len(group)] == group:
+                order.append(index)
+                unused.remove(index)
+                hashed = hashed[len(group) :]
+                break
+        else:
+            return None
+    return order if not unused else None
 
 
 def _in_hashdiff_order(
@@ -360,6 +413,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             self._map_pit(model)
         for model in self.index.models_with("ref_table"):
             self._map_reference_table(model)
+        self._keep_stage_hash_columns()
         self._assign_groups()
         self._apply_model_settings()
         self._finish_tables()
@@ -931,6 +985,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self._stage_options(stage)
         self._derived_columns(stage)
         self._prejoins(stage)
+        self._multi_active(stage)
         self.stages[model.name] = stage
         self._mapped.add(model.unique_id)
 
@@ -944,6 +999,129 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         if derived != model.name:
             table.outputs["stage"] = DModelOutput(kind="stage", model_name=model.name)
         self._track(table.outputs, "stage", model, system=system.name)
+
+    def _derived_hash_columns(self) -> dict[str, set[str]]:
+        """The hash columns TurboVault computes in each stage, by the stage's
+        table identifier (lowercased names): the hash keys of the Hubs and
+        Links loading from it, Links' references included, and its
+        satellites' hash diffs."""
+        derived: dict[str, set[str]] = {}
+
+        def add(identifier: str, name: str | None) -> None:
+            if name:
+                derived.setdefault(identifier, set()).add(name.lower())
+
+        for hub in self.hubs.values():
+            for key in hub.business_keys:
+                for mapping in key.source_mappings:
+                    role = mapping.stage_hashkey_name
+                    hashkey = role if isinstance(role, str) and role else None
+                    add(
+                        mapping.source_table_identifier, hashkey or hub.hub.hashkey_name
+                    )
+        for info in self.links.values():
+            link = info.link
+            for stage_name in info.stages:
+                stage = self.stages.get(stage_name)
+                if stage is not None:
+                    add(stage.identifier, link.hashkey_name)
+            for mapping in link.hub_source_mappings:
+                reference = link.hub_references[mapping.link_hub_ref_index]
+                hub = self.hubs.get(reference.hub_physical_name)
+                add(
+                    mapping.source_table_identifier,
+                    reference.hub_hashkey_alias_in_link
+                    or (hub.hub.hashkey_name if hub else None),
+                )
+        for satellite in self.domain.satellites.values():
+            if isinstance(satellite.hashdiff_name, str):
+                add(satellite.source_table_identifier, satellite.hashdiff_name)
+        return derived
+
+    def _keep_stage_hash_columns(self) -> None:
+        """Hash columns of the stages that no entity in TurboVault computes.
+
+        Kept on the table (``kept_hashed_columns``, written into the stage as
+        the project has them) when a dbt node TurboVault doesn't generate
+        reads them: a Business Vault entity, a model the import left out, the
+        project's own models and tests. The others are dropped, reported.
+        Recomputed on every import.
+        """
+        artifacts = self.index.artifacts
+        readers: dict[str, list[str]] = {}
+        for unique_id, node in artifacts.nodes.items():
+            for parent in (node.get("depends_on") or {}).get("nodes") or []:
+                readers.setdefault(str(parent), []).append(unique_id)
+        derived_by_table = self._derived_hash_columns()
+        for stage in self.stages.values():
+            derived = derived_by_table.get(stage.identifier, set())
+            hashed: dict[str, Any] = {
+                **stage.hashkeys,
+                **{
+                    name: {
+                        "is_hashdiff": True,
+                        "columns": spec.get("columns") or [],
+                        **(
+                            {"exclude_columns": True}
+                            if spec.get("exclude_columns")
+                            else {}
+                        ),
+                    }
+                    for name, spec in stage.hashdiffs.items()
+                },
+            }
+            kept: dict[str, Any] = {}
+            used_by: list[str] = []
+            dropped: list[str] = []
+            for name, spec in hashed.items():
+                if name.lower() in derived:
+                    continue
+                pattern = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+                reader = next(
+                    (
+                        artifacts.nodes[unique_id]
+                        for unique_id in readers.get(stage.model.unique_id, [])
+                        if unique_id not in self._mapped
+                        and unique_id in artifacts.nodes
+                        and _reads(artifacts.nodes[unique_id], pattern)
+                    ),
+                    None,
+                )
+                if reader is None:
+                    dropped.append(name)
+                    continue
+                kept[name] = spec
+                used_by.append(f"'{name}' ({reader.get('name')})")
+            stage.table.kept_hashed_columns = kept
+            main = stage.table.multi_active_main_hashkey
+            if main and main.lower() not in derived | {k.lower() for k in kept}:
+                # Nothing computes the hash key the setting names
+                stage.table.multi_active_key = []
+                stage.table.multi_active_main_hashkey = ""
+                dropped.append("multi_active_config")
+            if used_by:
+                self._issue(
+                    stage.model,
+                    "info",
+                    Code.DBT_HASH_COLUMNS_KEPT,
+                    f"Stage '{stage.model.name}' keeps hash columns no entity in "
+                    "TurboVault computes, for the dbt models reading them: "
+                    + ", ".join(used_by),
+                    parameter="hashed_columns",
+                )
+            if dropped:
+                self._issue(
+                    stage.model,
+                    "info",
+                    Code.DBT_HASH_COLUMNS_DROPPED,
+                    f"Stage '{stage.model.name}': "
+                    + ", ".join(f"'{name}'" for name in dropped)
+                    + " no entity in TurboVault computes and no other dbt model "
+                    "reads; the generated stage leaves "
+                    + ("it" if len(dropped) == 1 else "them")
+                    + " out",
+                    parameter="hashed_columns",
+                )
 
     def _plain_value(self, model: DbtModel, parameter: str) -> str | None:
         """A text parameter of the model's call, or None (reported if unresolved)."""
@@ -978,7 +1156,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             ("include_source_columns", self.config.include_source_columns),
             ("enable_ghost_records", self.config.enable_ghost_records),
         ):
-            value = as_bool(params.get(option), True)
+            value = flag(params, "stage", option)
             self._stage_option_values[option].append(value)
             setattr(table, option, CLEAR if value == default else value)
         sequence = self._plain_value(stage.model, "sequence")
@@ -1003,6 +1181,34 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 "columns to data types; it is not imported",
                 parameter="missing_columns",
             )
+
+    def _multi_active(self, stage: _Stage) -> None:
+        """The stage's multi_active_config, onto its table.
+
+        The table holds it even when no multi-active satellite of it is
+        imported: dbt models outside TurboVault may rely on it.
+        """
+        table = stage.table
+        table.multi_active_key = []
+        table.multi_active_main_hashkey = ""
+        config = stage.model.call.params.get("multi_active_config")
+        if config is None:
+            return
+        keys = config.get("multi_active_key") if isinstance(config, dict) else None
+        main = config.get("main_hashkey_column") if isinstance(config, dict) else None
+        keys = [k for k in as_list(keys) if isinstance(k, str) and k]
+        if not keys or not isinstance(main, str) or not main:
+            self._issue(
+                stage.model,
+                "warning",
+                Code.DBT_VALUE_INVALID,
+                f"Stage '{stage.model.name}': multi_active_config needs "
+                "multi_active_key and main_hashkey_column; it is not imported",
+                parameter="multi_active_config",
+            )
+            return
+        table.multi_active_key = [self._stage_column(stage, key) for key in keys]
+        table.multi_active_main_hashkey = main
 
     def _derived_columns(self, stage: _Stage) -> None:
         table = stage.table
@@ -1269,7 +1475,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                     f"Standard hub for {model.name}",
                     f"Reference hub for {model.name}",
                 ),
-                disable_hwm=as_bool(params.get("disable_hwm"), False),
+                disable_hwm=flag(params, call.macro, "disable_hwm"),
                 columns=columns,
             ),
             model=model,
@@ -1407,7 +1613,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 f"Non-Historized link for {model.name}",
             ),
             create_effectivity_satellite=False,
-            disable_hwm=as_bool(params.get("disable_hwm"), False),
+            disable_hwm=flag(params, call.macro, "disable_hwm"),
             union_strategy=(
                 self._plain_value(model, "union_strategy") or CLEAR
                 if non_historized
@@ -1454,6 +1660,10 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             name.lower(): (name, {}) for _position, name in key_columns
         }
         hashed_only: list[str] = []
+        # Per stage: each Hub's key columns as the stage hashes them (None:
+        # left out), and the stage's link hash key
+        groups: dict[str, list[list[str] | None]] = {}
+        link_hks: dict[str, str] = {}
         for source, stage in sources:
             all_fk_columns = [
                 str(c) for c in as_list(source.get("fk_columns"))
@@ -1471,6 +1681,8 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 continue
             fk_columns = [all_fk_columns[position] for position in hub_positions]
             hub_columns: list[str] = []
+            stage_groups: list[list[str] | None] = [None] * len(hubs)
+            groups[stage.model.name] = stage_groups
             for index, (hub_info, fk_column) in enumerate(
                 zip(hubs, fk_columns, strict=True)
             ):
@@ -1493,9 +1705,11 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                         parameter="foreign_hashkeys",
                     )
                     continue
+                stage_groups[index] = []
                 for key, column in zip(keys, hashed, strict=True):
                     stage_column = self._stage_column(stage, column)
                     hub_columns.append(stage_column)
+                    stage_groups[index].append(stage_column)
                     link.hub_source_mappings.append(
                         DLinkHubSourceMapping(
                             link_hub_ref_index=index,
@@ -1505,6 +1719,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                         )
                     )
             link_hk = str(source.get("link_hk") or link_hashkey)
+            link_hks[stage.model.name] = link_hk
             if link_hk != link_hashkey:
                 self._issue(
                     model,
@@ -1553,6 +1768,9 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 "as dependent child keys, which its generated link also selects",
                 parameter="foreign_hashkeys",
             )
+        self._link_hash_order(
+            model, link, sources, groups, link_hks, list(dependent.values())
+        )
         self._link_columns(model, link, sources, list(dependent.values()), payload)
         problem = link_hub_problem(link)
         if problem is not None:
@@ -1571,8 +1789,89 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self._models_of[("link", model.name)] = [model]
         self._track(link.outputs, "link", model, entity=("link", model.name))
         self._mapped.add(model.unique_id)
-        if as_bool(params.get("source_is_single_batch"), False):
+        if flag(params, call.macro, "source_is_single_batch"):
             self._single_batch_tables.update(stage.identifier for stage in stages)
+
+    def _link_hash_order(
+        self,
+        model: DbtModel,
+        link: DLink,
+        sources: list[tuple[dict[str, Any], _Stage]],
+        groups: dict[str, list[list[str] | None]],
+        link_hks: dict[str, str],
+        dependent: list[tuple[str, dict[str, str]]],
+    ) -> None:
+        """The link hash key's inputs as the stages compute them.
+
+        TurboVault hashes the Hubs' keys in the link's Hub reference order
+        (each Hub's in its column order), then the dependent child keys. Where
+        the first stage hashes the Hubs' keys in another order, the references
+        take that order (the link's foreign hash keys follow it). Any other
+        difference is reported, not copied: the link hash key then changes.
+        """
+        staged = [stage for _source, stage in sources if stage.model.name in groups]
+        if not staged:
+            return
+
+        def tail(stage: _Stage) -> list[str]:
+            return [
+                by_stage[stage.model.name]
+                for _name, by_stage in dependent
+                if stage.model.name in by_stage
+            ]
+
+        def ours(stage: _Stage, order: list[int]) -> list[str]:
+            hub_groups = groups[stage.model.name]
+            return [c for i in order for c in hub_groups[i] or []] + tail(stage)
+
+        def lowered(columns: list[str]) -> list[str]:
+            return [c.lower() for c in columns]
+
+        order = list(range(len(link.hub_references)))
+        first = staged[0]
+        hashed = first.hashkey(link_hks[first.model.name]) or []
+        if hashed and lowered(hashed) != lowered(ours(first, order)):
+            found = _hub_order(
+                lowered(hashed),
+                [None if g is None else lowered(g) for g in groups[first.model.name]],
+                lowered(tail(first)),
+            )
+            if found is not None and found != order:
+                order = found
+                for rank, index in enumerate(order):
+                    link.hub_references[index].sort_order = rank + 1
+                hubs = ", ".join(
+                    f"'{link.hub_references[i].hub_physical_name}'" for i in order
+                )
+                self._issue(
+                    model,
+                    "info",
+                    Code.DBT_LINK_HUB_ORDER,
+                    f"Link '{model.name}': stage '{first.model.name}' hashes the "
+                    f"Hubs' keys into '{link_hks[first.model.name]}' in the order "
+                    f"{hubs}; the link's Hub references (and foreign hash keys) "
+                    "take that order",
+                    parameter="foreign_hashkeys",
+                )
+        for stage in staged:
+            hashed = stage.hashkey(link_hks[stage.model.name]) or []
+            expected = ours(stage, order)
+            if not hashed or lowered(hashed) == lowered(expected):
+                continue
+            self._issue(
+                model,
+                "warning",
+                Code.DBT_HASH_INPUTS_DIFFER,
+                f"Link '{model.name}': stage '{stage.model.name}' computes "
+                f"'{link_hks[stage.model.name]}' from {hashed}; TurboVault hashes "
+                f"{expected}: the Hubs' keys in the link's Hub order, then its "
+                "dependent child keys. The link hash key changes",
+                parameter="foreign_hashkeys",
+                suggestion=(
+                    "Hash the Hubs' keys one Hub after the other, in the order "
+                    "foreign_hashkeys lists them, then the dependent child keys"
+                ),
+            )
 
     def _link_columns(
         self,
@@ -1959,6 +2258,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             )
         delta_columns = None
         hashdiff_order: list[str] = []
+        hashed: list[str] = []
         if hashdiff_column:
             spec = stage.hashdiffs.get(hashdiff_column) or next(
                 (
@@ -1969,7 +2269,8 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 None,
             )
             if spec is not None:
-                hashdiff_order = [str(c).lower() for c in spec.get("columns") or []]
+                hashed = [str(c) for c in spec.get("columns") or []]
+                hashdiff_order = [c.lower() for c in hashed]
                 delta_columns = set(hashdiff_order)
 
         columns: list[DSatelliteColumn] = []
@@ -1984,6 +2285,15 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             for entry in normalize_payload(params.get("src_payload"))
         ]
         entries = _in_hashdiff_order(entries, hashdiff_order) if ma_keys else entries
+        if delta_columns is not None and not any(
+            str(entry["column"]).lower() in delta_columns
+            or str(entry["alias"]).lower() in delta_columns
+            for entry in entries
+            if not entry["ma"]
+        ):
+            # The stage's hash diff hashes none of the payload: it says nothing
+            # about which columns detect changes, so all do (reported below)
+            delta_columns = None
         for position, entry in enumerate(entries):
             column = self._stage_column(stage, entry["column"])
             alias = entry["alias"]
@@ -2007,8 +2317,11 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                         or alias.lower() in delta_columns
                     ),
                     sort_order=position + 1,
+                    hashdiff_sort_order=CLEAR,
                 )
             )
+        if hashed and satellite_type != "non_historized":
+            self._hashdiff_inputs(model, stage, str(hashdiff_column), columns, hashed)
 
         satellite = DSatellite(
             physical_name=name,
@@ -2025,7 +2338,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
             ),
             hashdiff_name=hashdiff_column or CLEAR,
             hashdiff_alias=hashdiff_alias or CLEAR,
-            disable_hwm=as_bool(params.get("disable_hwm"), False),
+            disable_hwm=flag(params, model.macro or "", "disable_hwm"),
             columns=columns,
             outputs={},
         )
@@ -2051,6 +2364,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 "satellite has; it is left out",
             )
             return
+        self._parent_loads_from(model, stage, parent)
         self.domain.satellites[name] = satellite
         self._sats_by_model[model.name] = name
         self._models_of[("satellite", name)] = [model]
@@ -2068,8 +2382,146 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 follows=model,
             )
         self._mapped.add(model.unique_id)
-        if as_bool(params.get("source_is_single_batch"), False):
+        if flag(params, model.macro or "", "source_is_single_batch"):
             self._single_batch_tables.add(stage.identifier)
+
+    def _parent_loads_from(
+        self, model: DbtModel, stage: _Stage, parent: tuple[str, str]
+    ) -> None:
+        """A satellite's parent Hub loads from the satellite's stage too.
+
+        TurboVault computes a stage's hash keys for the Hubs and Links loading
+        from it. A satellite whose Hub loads from other stages only would find
+        no parent hash key in its stage (the dbt project's stage computes it
+        just for the satellite). So the Hub gets the stage as one more source,
+        its keys mapped as the stage hashes them into the Hub's hash key: the
+        Hub then also loads the keys of that table.
+        """
+        name, kind = parent
+        if kind == "link":
+            link = self.links.get(name)
+            if link is not None and stage.model.name not in link.stages:
+                self._issue(
+                    model,
+                    "warning",
+                    Code.DBT_HASH_INPUTS_DIFFER,
+                    f"Satellite '{model.name}' loads from stage "
+                    f"'{stage.model.name}', which its Link '{name}' doesn't load "
+                    "from: TurboVault's stage won't compute the link hash key",
+                    parameter="parent_hashkey",
+                    suggestion=f"Load the link '{name}' from that stage too",
+                )
+            return
+        hub = self.hubs.get(name)
+        if hub is None or stage.model.name in hub.stages:
+            return
+        hashkey = str(hub.hub.hashkey_name or "")
+        hashed = stage.hashkey(hashkey) if hashkey else None
+        keys = hub.business_keys
+        if hashed is None or len(hashed) != len(keys):
+            self._issue(
+                model,
+                "warning",
+                Code.DBT_HASH_INPUTS_DIFFER,
+                f"Satellite '{model.name}' loads from stage '{stage.model.name}', "
+                f"which its Hub '{name}' doesn't load from, and the stage "
+                + (
+                    f"doesn't compute '{hashkey}'"
+                    if hashed is None
+                    else f"hashes {len(hashed)} columns into '{hashkey}' for "
+                    f"{len(keys)} business keys"
+                )
+                + ": TurboVault's stage won't compute the parent hash key",
+                parameter="parent_hashkey",
+            )
+            return
+        for key, column in zip(keys, hashed, strict=True):
+            key.source_mappings.append(
+                DHubSourceMapping(
+                    source_table_identifier=stage.identifier,
+                    source_column_name=self._stage_column(stage, column),
+                    stage_hashkey_name=CLEAR,
+                )
+            )
+        hub.stages[stage.model.name] = ""
+        self._issue(
+            model,
+            "info",
+            Code.DBT_HUB_SOURCE_ADDED,
+            f"Satellite '{model.name}' loads from stage '{stage.model.name}', "
+            f"which its Hub '{name}' doesn't load from in the dbt project. "
+            f"TurboVault computes a stage's hash keys for the Hubs loading from "
+            f"it, so '{name}' loads from that stage too (its keys as the stage "
+            f"hashes them into '{hashkey}')",
+            parameter="parent_hashkey",
+            entity=EntityRef(type="hub", name=name),
+        )
+
+    def _hashdiff_inputs(
+        self,
+        model: DbtModel,
+        stage: _Stage,
+        hashdiff: str,
+        columns: list[DSatelliteColumn],
+        hashed: list[str],
+    ) -> None:
+        """The satellite's hash diff as the stage computes it.
+
+        TurboVault hashes the satellite's columns in delta detection. Where the
+        stage hashes them in another order, each gets its position
+        (``hashdiff_sort_order``): the order is part of the hash value. Where
+        the stage hashes other columns, that's reported, not copied: the
+        satellite's columns are the hash diff's inputs (usually a slip in the
+        dbt project), so the hash diff changes.
+        """
+        lowered = [c.lower() for c in hashed]
+
+        def name(column: DSatelliteColumn) -> str:
+            for candidate in (column.target_column_name, column.source_column_name):
+                if candidate and candidate.lower() in lowered:
+                    return candidate.lower()
+            return str(column.target_column_name or column.source_column_name).lower()
+
+        delta = [c for c in columns if c.include_in_delta_detection]
+        ours = [name(c) for c in delta]
+        extra = [c for c, low in zip(hashed, lowered, strict=True) if low not in ours]
+        missing = [
+            c.target_column_name or c.source_column_name
+            for c, low in zip(delta, ours, strict=True)
+            if low not in lowered
+        ]
+        if extra or missing:
+            found = []
+            if extra:
+                found.append(
+                    "also hashes "
+                    + ", ".join(f"'{c}'" for c in extra)
+                    + ", which the satellite doesn't carry"
+                )
+            if missing:
+                found.append("doesn't hash " + ", ".join(f"'{c}'" for c in missing))
+            self._issue(
+                model,
+                "warning",
+                Code.DBT_HASH_INPUTS_DIFFER,
+                f"Satellite '{model.name}': stage '{stage.model.name}' "
+                f"{' and '.join(found)} in the hash diff '{hashdiff}'. TurboVault "
+                "hashes the satellite's columns, so the hash diff changes and the "
+                "next load adds a new version of every key",
+                parameter="src_hashdiff",
+                suggestion=(
+                    "Usually a slip in the dbt project: hash the satellite's "
+                    "payload columns, or add the columns to its payload"
+                ),
+            )
+            return
+        positions = [lowered.index(low) for low in ours]
+        if positions == sorted(positions):
+            return
+        for rank, index in enumerate(
+            sorted(range(len(delta)), key=positions.__getitem__)
+        ):
+            delta[index].hashdiff_sort_order = rank + 1
 
     def _skip_satellite(
         self, name: str, v0: DbtModel, v1: DbtModel | None, reason: str
@@ -2112,10 +2564,10 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         params = v1.call.params
         ledts = self._plain_value(v1, "ledts_alias")
         satellite.v1_ledts_alias = ledts or CLEAR
-        satellite.v1_add_is_current_flag = as_bool(
-            params.get("add_is_current_flag"), True
+        satellite.v1_add_is_current_flag = flag(
+            params, v1.call.macro, "add_is_current_flag"
         )
-        satellite.v1_include_payload = as_bool(params.get("include_payload"), True)
+        satellite.v1_include_payload = flag(params, v1.call.macro, "include_payload")
         hashdiff = self._plain_value(v1, "hashdiff")
         expected = satellite.hashdiff_alias
         expected = satellite.hashdiff_name if expected is CLEAR else expected
@@ -2212,7 +2664,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         entity.effectivity_is_active_alias = (
             self._plain_value(model, "is_active_alias") or CLEAR
         )
-        entity.effectivity_disable_hwm = as_bool(params.get("disable_hwm"), False)
+        entity.effectivity_disable_hwm = flag(params, "eff_sat_v0", "disable_hwm")
         entity.effectivity_additional_columns = [
             str(c) for c in as_list(params.get("additional_columns"))
         ] or CLEAR
@@ -2239,7 +2691,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 parameter="source_model",
             )
         stage = self.stages.get(str(stage_name))
-        if stage is not None and as_bool(params.get("source_is_single_batch"), False):
+        if stage is not None and flag(params, "eff_sat_v0", "source_is_single_batch"):
             self._single_batch_tables.add(stage.identifier)
         self._track(
             entity.outputs,

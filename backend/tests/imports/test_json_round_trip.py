@@ -82,6 +82,12 @@ def _build(name: str) -> Project:
         enable_ghost_records=False,
         sequence_column="SEQ",
         delivery_method="multi_batch",
+        multi_active_key=["SEQ", "NAME"],
+        multi_active_main_hashkey="HK_CUSTOMER_H",
+        kept_hashed_columns={
+            "HK_LEGACY_H": ["ID", "SEQ"],
+            "HD_LEGACY": {"is_hashdiff": True, "columns": ["NAME"]},
+        },
     )
     for column in ("ID", "REFERRER_ID", "NAME", "SEQ"):
         _column(customer, column)
@@ -182,6 +188,11 @@ def _build(name: str) -> Project:
     SatelliteColumn.objects.create(
         satellite=customer_s, staging_column=_staging(customer, "NAME")
     )
+    SatelliteColumn.objects.create(
+        satellite=customer_s,
+        staging_column=_staging(customer, "ID"),
+        hashdiff_sort_order=1,
+    )
     ModelOutput.objects.create(
         satellite=customer_s, kind="satellite_v0", model_name="customer_sat"
     )
@@ -267,7 +278,9 @@ def _build(name: str) -> Project:
         snapshot_control_logic=is_active,
     )
     ReferenceTableSatelliteAssignment.objects.create(
-        reference_table=nation_r, reference_satellite=nation_rs
+        reference_table=nation_r,
+        reference_satellite=nation_rs,
+        exclude_other=["hd_nation_rs"],
     )
     ModelOutput.objects.create(
         reference_table=nation_r, kind="reference_table", materialized="table"
@@ -329,6 +342,9 @@ def _stored(project: Project) -> dict[str, Any]:
                 "enable_ghost_records",
                 "sequence_column",
                 "delivery_method",
+                "multi_active_key",
+                "multi_active_main_hashkey",
+                "kept_hashed_columns",
             ),
             "reads": sorted(read.physical_table_name for read in table.reads.all()),
             "columns": {
@@ -381,6 +397,10 @@ def _stored(project: Project) -> dict[str, Any]:
             "v1_include_payload",
             "disable_hwm",
         )
+        state[f"satellite:{sat.satellite_physical_name}:hashdiff"] = sorted(
+            (column.staging_column.physical_name, column.hashdiff_sort_order)
+            for column in sat.columns.all()
+        )
     for control in SnapshotControlTable.objects.filter(project=project):
         state[f"snapshot_control:{control.name}"] = {
             **_values(
@@ -421,6 +441,14 @@ def _stored(project: Project) -> dict[str, Any]:
             "control": ref.snapshot_control_table and ref.snapshot_control_table.name,
             "logic": ref.snapshot_control_logic
             and ref.snapshot_control_logic.snapshot_control_logic_column_name,
+            "assignments": sorted(
+                (
+                    a.reference_satellite.satellite_physical_name,
+                    tuple(a.include_other),
+                    tuple(a.exclude_other),
+                )
+                for a in ref.satellite_assignments.all()
+            ),
         }
     for row in ModelOutput.objects.filter(project=project):
         state[f"output:{_output_owner(row)}:{row.kind}"] = _values(row, *_OUTPUT_FIELDS)

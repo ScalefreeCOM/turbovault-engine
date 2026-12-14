@@ -31,7 +31,7 @@ missing_columns:
     [[ column.column_name ]]: [[ column.datatype | yaml_quote ]]
 [% endfor %]
 [% endif %]
-[% if hashkeys or hashdiffs %]
+[% if hashkeys or hashdiffs or kept_hashed_columns %]
 hashed_columns:
 [% for hashkey in hashkeys %]
     [[ hashkey.hashkey_name ]]:
@@ -46,6 +46,24 @@ hashed_columns:
 [% for col in hashdiff.columns %]
             - [[ col | yaml_scalar ]]
 [% endfor %]
+[% endfor %]
+[# Hash columns kept for dbt models outside TurboVault, as the project had them #]
+[% for kept in kept_hashed_columns %]
+    [[ kept.name ]]:
+[% if kept.is_hashdiff %]
+        is_hashdiff: true
+[% if kept.exclude_columns %]
+        exclude_columns: true
+[% endif %]
+        columns:
+[% for col in kept.columns %]
+            - [[ col | yaml_scalar ]]
+[% endfor %]
+[% else %]
+[% for col in kept.columns %]
+        - [[ col | yaml_scalar ]]
+[% endfor %]
+[% endif %]
 [% endfor %]
 [% endif %]
 [% if prejoins %]
@@ -65,11 +83,11 @@ prejoined_columns:
       src_name: '[[ (prejoin.target_source_system or source_system) | technical_name ]]'
       src_table: [[ prejoin.target_table | yaml_single_quote ]]
       [% endif %]
-      this_column_name: 
+      this_column_name:
       [% for source_column in prejoin.join_conditions.source_columns %]
         - [[ source_column | yaml_single_quote ]]
       [% endfor %]
-      ref_column_name: 
+      ref_column_name:
       [% for target_column in prejoin.join_conditions.target_columns %]
         - [[ target_column | yaml_single_quote ]]
       [% endfor %]
@@ -96,8 +114,15 @@ derived_columns:
 [% endif %]
 [% if multi_active_config %]
 multi_active_config:
+[% if multi_active_config.multi_active_key | length == 1 %]
     multi_active_key: [[ multi_active_config.multi_active_key[0] | yaml_single_quote ]]
-    main_hashkey_column: [[ (hashkeys[0].hashkey_name if hashkeys else multi_active_config.main_hashkey_column) | yaml_single_quote ]]
+[% else %]
+    multi_active_key:
+[% for key in multi_active_config.multi_active_key %]
+        - [[ key | yaml_single_quote ]]
+[% endfor %]
+[% endif %]
+    main_hashkey_column: [[ multi_active_config.main_hashkey_column | yaml_single_quote ]]
 [% endif %]
 {%- endset -%}
 

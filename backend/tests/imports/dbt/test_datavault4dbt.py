@@ -230,3 +230,45 @@ def test_booleans_written_as_strings():
     assert as_bool("True", False) is True
     assert as_bool("false", True) is False
     assert as_bool(None, True) is True
+
+
+# The signatures of datavault4dbt's macros the import reads booleans of, as the
+# package (2.0.0; 1.x has the same defaults) declares them.
+DATAVAULT4DBT_SIGNATURES = """
+{%- macro stage(yaml_metadata=none, ldts=none, rsrc=none, source_model=none, include_source_columns=true, hashed_columns=none, derived_columns=none, sequence=none, prejoined_columns=none, missing_columns=none, multi_active_config=none, enable_ghost_records=true) -%}
+{%- macro hub(yaml_metadata=none, hashkey=none, business_keys=none, source_models=none, src_ldts=none, src_rsrc=none, disable_hwm=false, additional_columns=none) -%}
+{%- macro link(yaml_metadata=none, link_hashkey=none, foreign_hashkeys=none, source_models=none, src_ldts=none, src_rsrc=none, disable_hwm=false, additional_columns=none) -%}
+{%- macro nh_link(yaml_metadata=none, link_hashkey=none, payload=none, source_models=none, foreign_hashkeys=none, src_ldts=none, src_rsrc=none, disable_hwm=false, source_is_single_batch=false, union_strategy='all', additional_columns=none) -%}
+{%- macro sat_v0(yaml_metadata=none, parent_hashkey=none, src_hashdiff=none, src_payload=none, source_model=none, src_ldts=none, src_rsrc=none, disable_hwm=false, source_is_single_batch=false, additional_columns=none) -%}
+{%- macro ma_sat_v0(yaml_metadata=none, parent_hashkey=none, src_hashdiff=none, src_ma_key=none, src_payload=none, source_model=none, src_ldts=none, src_rsrc=none, additional_columns=none, disable_hwm=false, source_is_single_batch=false) -%}
+{%- macro ref_sat_v0(yaml_metadata=none, parent_ref_keys=none, src_hashdiff=none, src_payload=none, source_model=none, src_ldts=none, src_rsrc=none, disable_hwm=false, source_is_single_batch=false, additional_columns=none) -%}
+{%- macro nh_sat(yaml_metadata=none, parent_hashkey=none, src_payload=none, source_model=none, src_ldts=none, src_rsrc=none, source_is_single_batch=false, additional_columns=none) -%}
+{%- macro sat_v1(yaml_metadata=none, sat_v0=none, hashkey=none, hashdiff=none, src_ldts=none, src_rsrc=none, ledts_alias=none, add_is_current_flag=false, include_payload=true) -%}
+{%- macro ma_sat_v1(yaml_metadata=none, sat_v0=none, hashkey=none, hashdiff=none, ma_attribute=none, src_ldts=none, src_rsrc=none, ledts_alias=none, add_is_current_flag=false) -%}
+{%- macro ref_sat_v1(yaml_metadata=none, ref_sat_v0=none, ref_keys=none, hashdiff=none, src_ldts=none, src_rsrc=none, ledts_alias=none, add_is_current_flag=false) -%}
+{%- macro eff_sat_v0(yaml_metadata=none, source_model=none, tracked_hashkey=none, src_ldts=none, src_rsrc=none, is_active_alias=none, source_is_single_batch=none, disable_hwm=false, additional_columns=none) -%}
+{%- macro rec_track_sat(yaml_metadata=none, tracked_hashkey=none, source_models=none, src_ldts=none, src_rsrc=none, src_stg=none, disable_hwm=false, additional_columns=none) -%}
+{%- macro pit(yaml_metadata=none, tracked_entity=none, hashkey=none, sat_names=none, snapshot_relation=none, dimension_key=none, snapshot_trigger_column=none, ldts=none, custom_rsrc=none, ledts=none, sdts=none, pit_type=none, refer_to_ghost_records=True, snapshot_optimization=False, mandatory_strategy=none) -%}
+"""
+
+
+def _boolean_defaults(signatures: str) -> dict[str, dict[str, bool]]:
+    import re
+
+    found: dict[str, dict[str, bool]] = {}
+    for macro, arguments in re.findall(r"macro (\w+)\((.*?)\)", signatures):
+        for argument in arguments.split(","):
+            name, _, value = argument.strip().partition("=")
+            if value.lower() in ("true", "false"):
+                found.setdefault(macro, {})[name] = value.lower() == "true"
+    return found
+
+
+def test_the_imports_defaults_are_datavault4dbts():
+    """An argument a model leaves out, or passes as none, means the macro's default."""
+    from engine.services.imports.dbt.datavault4dbt import BOOLEAN_DEFAULTS, flag
+
+    assert BOOLEAN_DEFAULTS == _boolean_defaults(DATAVAULT4DBT_SIGNATURES)
+    assert flag({"add_is_current_flag": None}, "sat_v1", "add_is_current_flag") is False
+    assert flag({}, "sat_v1", "include_payload") is True
+    assert flag({"disable_hwm": "true"}, "ref_hub", "disable_hwm") is True

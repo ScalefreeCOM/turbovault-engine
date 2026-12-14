@@ -278,6 +278,16 @@ class SatelliteColumn(models.Model):
         ),
     )
 
+    hashdiff_sort_order = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Position of this column in the satellite's hash diff, where it "
+            "differs from the column order (e.g. imported from a dbt project). "
+            "Empty: hashed in column order, after the positioned columns"
+        ),
+    )
+
     created_at = models.DateTimeField(
         auto_now_add=True, help_text="Timestamp when the satellite column was created"
     )

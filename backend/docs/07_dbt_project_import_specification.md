@@ -6,7 +6,8 @@ built on one branch, `feat/dbt-project-import` (D15); Phase 6 is postponed (D19)
 and #461 (custom models). The issue texts were initial ideas; this document supersedes them where they
 differ.
 **Studio:** every change this initiative makes to the Engine's model or behaviour is documented in
-[`STUDIO_INTEGRATION_NOTES.md`](STUDIO_INTEGRATION_NOTES.md), the single handover document for the
+[`STUDIO_INTEGRATION_NOTES.md`](STUDIO_INTEGRATION_NOTES.md) (handed over, up to D37) and
+[`STUDIO_INTEGRATION_NOTES_2.md`](STUDIO_INTEGRATION_NOTES_2.md) (from D38), the handover documents for the
 Studio team.
 
 ---
@@ -67,6 +68,14 @@ package-specific part separate so an AutomateDV adapter can be added.
 | D35 | **Data Vault models built without datavault4dbt are warned about.** A model without a Data Vault call that sits among the Data Vault (in a folder with Hubs, Links, Satellites, PITs or reference tables built with datavault4dbt, or read by one) gets `dbt.entity_not_datavault4dbt` (warning) instead of `dbt.model_not_mapped` (info). It isn't imported. | 2026-11-30 |
 | D36 | **datavault4dbt's macros dispatch to the packages a project names.** dbt searches the root project before an installed package's namespace by itself (dbt 1.12), so a project's own versions of datavault4dbt's macros apply when generating into it. A package of its own needs `dispatch:`: the setting `datavault4dbt_dispatch` lists the packages searched before datavault4dbt and writes the dispatch. The import suggests it from the project's dispatch and reports the project's own versions (`dbt.macros_overridden`). | 2026-11-30 |
 | D37 | **Every source the project declares is imported; a table no stage reads gets none.** Testers' projects lost the sources their pre-stages read: Studio didn't show them, and TurboVault's sources.yml left them out. A source table now has `generate_stage` (on by default): off, it is only declared, in sources.yml, and validation refuses an entity loading from it (`validate.stage.not_generated`). The import declares every source of the root project outside the excluded folders, without a stage unless a stage reads it (`dbt.sources_without_stage`), and records what each pre-stage's model reads, directly or through other models (`SourceTable.reads`). A pre-stage the naming pattern would give a dbt source's name is named after its model. | 2026-12-06 |
+| D38 | **A hash value's inputs come from its entity; the import reports what a stage hashes differently.** A Hub's hash key hashes its business keys, a Link's its Hubs' keys and dependent child keys, a hash diff its Satellite's columns in delta detection. A stage of the dbt project hashing other columns is usually a slip in the project: the import doesn't copy it but reports it, `dbt.hash_inputs_differ` (warning), now for Link hash keys and hash diffs too. A hash diff column the Satellite doesn't carry isn't supported. | 2026-12-14 |
+| D39 | **A Link's Hubs come in the order its stage hashes them.** TurboVault hashes a Link's Hubs' keys one Hub after another, in the Link's Hub reference order, then its dependent child keys. Where the first stage of the Link hashes the Hubs' keys in another order, but still one Hub after another and the dependent child keys last, the Hub references take the stage's order (`dbt.link_hub_order`, info), and with them the Link's foreign hash keys. Another order (a dependent child key between Hubs, a Hub's keys apart) is reported (D38): the hash value changes. | 2026-12-14 |
+| D40 | **A hash diff keeps the order its stage hashes in.** datavault4dbt doesn't sort a hash diff's columns, so their order is part of the value. `SatelliteColumn.hashdiff_sort_order` (migration 0034, empty by default) places a column in the hash diff where that differs from the column order; columns without one follow in column order. The import sets it only where the stage hashes the Satellite's columns in another order than its payload lists them. A hash diff hashing none of the payload says nothing about delta detection: all columns detect changes, reported (D38). | 2026-12-14 |
+| D41 | **Hash columns other dbt models read are kept.** A stage of the dbt project may compute hash columns for models TurboVault doesn't generate (Business Vault, models the import leaves out, the project's own models and tests). `SourceTable.kept_hashed_columns` (datavault4dbt's `hashed_columns` format) holds those a node outside TurboVault depends on the stage and names (or selects all columns of); generation writes them into the stage unless an entity computes a column of that name. Recomputed on every import: `dbt.hash_columns_kept` lists them per stage, `dbt.hash_columns_dropped` (info) what no one reads. | 2026-12-14 |
+| D42 | **A Satellite's Hub loads from the Satellite's stage.** TurboVault computes a stage's hash keys for the Hubs and Links loading from it. A Satellite on a stage its Hub doesn't load from (the dbt project's stage computes the key just for it) would lose its parent hash key: the import adds the stage to the Hub's sources, its keys as the stage hashes them (`dbt.hub_source_added`, info). For a Link parent it warns. Generation refuses a Satellite, or a multi-active setting, whose hash key its stage doesn't compute (`validate.stage.missing_hashkey`), and a Satellite with no column in delta detection (`validate.satellite.no_hashdiff_columns`). | 2026-12-14 |
+| D43 | **A stage's multi-active setting belongs to its table.** `SourceTable.multi_active_key` and `multi_active_main_hashkey` (migration 0034): set, the table is multi-active. The import fills them from the stage's `multi_active_config`, also when no multi-active Satellite of the table is imported, and drops them when nothing computes the hash key they name. Generation uses them; what they leave empty comes from the table's multi-active Satellite (its multi-active keys, its parent's hash key, Hub or Link). Fixes: all key columns are written (only the first was), the main hash key is the parent's (it was the stage's first hash key), Link parents work. | 2026-12-14 |
+| D44 | **An argument left out means the macro's default.** Also one passed as none (`metadata_dict.get('add_is_current_flag')`). The import's assumed defaults for boolean parameters are one table (`BOOLEAN_DEFAULTS`), tested against datavault4dbt's signatures. `add_is_current_flag` was read as true; datavault4dbt's default is false. Satellites created in TurboVault keep the default true. | 2026-12-14 |
+| D45 | **A reference table may include or exclude any column of a Satellite's v1 view.** Not only payload columns: also its hash diff, load end date and is-current flag. `ReferenceTableSatelliteAssignment.include_other` / `exclude_other` (migration 0034) hold those by name; the import routes each name, and keeps one the view lacks as written, with `dbt.column_unknown` (warning). | 2026-12-14 |
 
 ---
 
@@ -320,10 +329,10 @@ As implemented (4b-1):
 |-----------------|---------|
 | `source_model` | the source table (dbt source) or pre-stage (model) the stage belongs to |
 | `ldts`, `rsrc` | the table's load date / record source (TurboVault reads them like datavault4dbt) |
-| `hashed_columns` | hash keys and hash diffs: matched to Hubs / Links / Satellites by name (§7.5) |
+| `hashed_columns` | hash keys and hash diffs: matched to Hubs / Links / Satellites by name (§7.5); their inputs come from the entities, differences are reported (D38); the order of Link Hubs and hash diff columns is kept (D39, D40); columns other models read are kept on the table (D41) |
 | `derived_columns` | derived columns, including ones that shadow a source column (§9.4) |
 | `prejoined_columns` | prejoins; the target is a source table or a pre-stage (`ref_model`) |
-| `multi_active_config` | the multi-active keys of the Satellite loaded from the stage |
+| `multi_active_config` | the table's multi-active setting: key columns and main hash key (D43) |
 | `missing_columns`, `include_source_columns`, `sequence`, `enable_ghost_records` | stage options (§9.3) |
 
 **Tracing a stage column to its origin.** A Hub, Link or Satellite column in TurboVault maps a source
@@ -532,7 +541,8 @@ allowed, D8). A prejoined column still can't be shadowed.
 ### 9.5 Satellite v1 options — implemented
 
 Per Satellite: `v1_ledts_alias` (default: the project's datavault4dbt `ledts_alias`),
-`v1_add_is_current_flag` (default true, as generated today), `v1_include_payload` (default true), and
+`v1_add_is_current_flag` (default true for new Satellites; imported as datavault4dbt's default, false, when
+the view leaves it out, D44), `v1_include_payload` (default true), and
 `create_v1_view` (default: the project's `generate_satellite_v1_views`). A reference table reading a
 Satellite without a v1 view gets a warning.
 
