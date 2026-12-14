@@ -216,12 +216,14 @@ def _files(folders: list[Path], *suffixes: str) -> list[Path]:
 
 
 def kept_sources(old_text: str, new_text: str) -> dict[str, Any] | None:
-    """What a dbt project's sources file declares that TurboVault's
-    replacement doesn't: the source tables only the project's own models
-    read (a pre-stage's, spec D16). None when there are none.
+    """What a dbt project's YAML file declares that TurboVault's replacement
+    doesn't: the source tables only the project's own models read (a
+    pre-stage's, spec D16), and the file's other entries (``models:``,
+    ``seeds:``, ...; a sources file TurboVault writes into, spec D48). None
+    when there are none.
 
-    dbt reads a source's tables from any number of files, so they can stay
-    in a file of their own.
+    dbt reads a source's tables, and properties, from any number of files,
+    so they can stay in a file of their own.
     """
     try:
         old = yaml.safe_load(old_text)
@@ -244,7 +246,22 @@ def kept_sources(old_text: str, new_text: str) -> dict[str, Any] | None:
         ]
         if tables:
             kept.append({**source, "tables": tables})
-    return {"version": 2, "sources": kept} if kept else None
+    result: dict[str, Any] = {"version": 2}
+    if kept:
+        result["sources"] = kept
+    # Other properties: the entries TurboVault's file doesn't have, by name
+    for key, value in old.items():
+        if key in ("version", "sources") or not isinstance(value, list):
+            continue
+        written = {str(entry.get("name")) for entry in _entries(new, key)}
+        entries = [
+            entry
+            for entry in value
+            if not (isinstance(entry, dict) and str(entry.get("name")) in written)
+        ]
+        if entries:
+            result[key] = entries
+    return result if len(result) > 1 else None
 
 
 def defined_twice(root: Path, written: set[str]) -> list[tuple[str, str, str, str]]:

@@ -74,6 +74,9 @@ def _build(name: str) -> Project:
         name="CRM",
         include_source_columns=False,
         delivery_method="single_batch",
+        dbt_source_name="Crm",
+        sources_file="models/sources/crm.yml",
+        dbt_properties={"config": {"freshness": {"warn_after": {"count": 1}}}},
     )
     customer = SourceTable.objects.create(
         project=project,
@@ -88,8 +91,14 @@ def _build(name: str) -> Project:
             "HK_LEGACY_H": ["ID", "SEQ"],
             "HD_LEGACY": {"is_hashdiff": True, "columns": ["NAME"]},
         },
+        identifier="CUSTOMER_V2",
+        dbt_properties={"config": {"loaded_at_field": "SEQ"}},
+        data_tests=[
+            {"dbt_utils.expression_is_true": {"arguments": {"expression": "ID > 0"}}}
+        ],
     )
-    for column in ("ID", "REFERRER_ID", "NAME", "SEQ"):
+    _column(customer, "ID", data_tests=["not_null", {"unique": {"config": {}}}])
+    for column in ("REFERRER_ID", "NAME", "SEQ"):
         _column(customer, column)
     _column(customer, "LEGACY_FLAG", is_missing=True)
     ModelOutput.objects.create(
@@ -330,7 +339,13 @@ def _stored(project: Project) -> dict[str, Any]:
     state: dict[str, Any] = {}
     for system in SourceSystem.objects.filter(project=project):
         state[f"system:{system.name}"] = _values(
-            system, "include_source_columns", "enable_ghost_records", "delivery_method"
+            system,
+            "include_source_columns",
+            "enable_ghost_records",
+            "delivery_method",
+            "dbt_source_name",
+            "sources_file",
+            "dbt_properties",
         )
     for table in SourceTable.objects.filter(project=project):
         state[f"table:{table.physical_table_name}"] = {
@@ -345,10 +360,16 @@ def _stored(project: Project) -> dict[str, Any]:
                 "multi_active_key",
                 "multi_active_main_hashkey",
                 "kept_hashed_columns",
+                "identifier",
+                "dbt_properties",
+                "data_tests",
             ),
             "reads": sorted(read.physical_table_name for read in table.reads.all()),
             "columns": {
-                column.source_column_physical_name: column.is_missing
+                column.source_column_physical_name: (
+                    column.is_missing,
+                    column.data_tests,
+                )
                 for column in table.columns.all()
             },
         }
@@ -570,6 +591,9 @@ def test_an_older_export_leaves_the_stored_settings_alone(tmp_path):
             "include_source_columns",
             "enable_ghost_records",
             "delivery_method",
+            "dbt_source_name",
+            "sources_file",
+            "dbt_properties",
         ),
         "tables": (
             "include_source_columns",
@@ -579,8 +603,11 @@ def test_an_older_export_leaves_the_stored_settings_alone(tmp_path):
             "generation_config",
             "generate_stage",
             "reads",
+            "identifier",
+            "dbt_properties",
+            "data_tests",
         ),
-        "columns": ("is_missing",),
+        "columns": ("is_missing", "data_tests"),
         "hubs": ("disable_hwm", "effectivity_options", "generation_config"),
         "links": (
             "create_effectivity_satellite",
@@ -628,6 +655,8 @@ def test_an_export_clears_what_it_leaves_empty(tmp_path):
         t for t in _entities(data, "tables") if t["table_name"] == "CUSTOMER"
     )
     customer["sequence_column"] = None
+    customer["identifier"] = None
+    customer["data_tests"] = []
     del customer["generation_config"]["dbt"]["stage"]
     sat = next(s for s in data["satellites"] if s["satellite_name"] == "CUSTOMER_S")
     sat["hashdiff_alias"] = None
@@ -641,6 +670,8 @@ def test_an_export_clears_what_it_leaves_empty(tmp_path):
     assert report.status == "success", report.issues
     table = SourceTable.objects.get(project=project, physical_table_name="CUSTOMER")
     assert table.sequence_column is None
+    assert table.identifier == ""
+    assert table.data_tests == []
     assert not ModelOutput.objects.filter(source_table=table).exists()
     satellite = Satellite.objects.get(
         project=project, satellite_physical_name="CUSTOMER_S"
@@ -654,7 +685,12 @@ def test_an_export_clears_what_it_leaves_empty(tmp_path):
         for entity in report.plan.entities
         if entity.action == "update"
     }
-    assert changes["CUSTOMER"] == {"sequence_column", "model_outputs.stage"}
+    assert changes["CUSTOMER"] == {
+        "sequence_column",
+        "identifier",
+        "data_tests",
+        "model_outputs.stage",
+    }
 
 
 def test_a_derived_hash_diff_name_stays_derived(tmp_path):

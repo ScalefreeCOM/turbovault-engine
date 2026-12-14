@@ -113,6 +113,16 @@ class DbtSource(_SourceBase):
             "to the project (e.g. models/marts)"
         ),
     )
+    keep_model_yaml: bool = Field(
+        default=True,
+        description=(
+            "Keep the dbt project's YAML files for the models they describe: "
+            "TurboVault writes no YAML file for those models (generate_yaml "
+            "off), so their descriptions and tests stay. Off: TurboVault writes "
+            "a YAML file per model, as for new models; the project's entries "
+            "for them must then be removed"
+        ),
+    )
 
 
 SourceInput = Annotated[

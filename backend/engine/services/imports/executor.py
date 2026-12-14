@@ -888,6 +888,9 @@ class _Executor:
                     include_source_columns=d.include_source_columns,
                     enable_ghost_records=d.enable_ghost_records,
                     delivery_method=d.delivery_method,
+                    dbt_source_name=d.dbt_source_name,
+                    sources_file=d.sources_file,
+                    dbt_properties=d.dbt_properties,
                 ),
             },
         )
@@ -929,6 +932,9 @@ class _Executor:
             multi_active_key=table_d.multi_active_key,
             multi_active_main_hashkey=table_d.multi_active_main_hashkey,
             kept_hashed_columns=table_d.kept_hashed_columns,
+            identifier=table_d.warehouse_identifier,
+            dbt_properties=table_d.dbt_properties,
+            data_tests=table_d.data_tests,
         )
         obj, _ = self._upsert(
             SourceTable,
@@ -998,6 +1004,7 @@ class _Executor:
                     source_column_datatype=col.datatype,
                     description=col.description,
                     is_missing=col.is_missing,
+                    data_tests=col.data_tests,
                 ),
                 create_values={"source_column_datatype": ""},
                 existing=self._column_of(obj, col.name),

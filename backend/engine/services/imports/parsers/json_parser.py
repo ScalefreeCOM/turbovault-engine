@@ -137,6 +137,21 @@ def _optional(definition: BaseModel, field: str) -> Any:
     return value
 
 
+def _text(definition: BaseModel, field: str) -> str | None:
+    """A text field stored as "" when empty; None when the export doesn't
+    have the field (exports from before it existed)."""
+    if field not in definition.model_fields_set:
+        return None
+    return getattr(definition, field) or ""
+
+
+def _mapping(definition: BaseModel, field: str) -> dict[str, Any] | None:
+    """A mapping field; None when the export doesn't have the field."""
+    if field not in definition.model_fields_set:
+        return None
+    return dict(getattr(definition, field) or {})
+
+
 def _outputs(definition: BaseModel) -> dict[str, DModelOutput] | None:
     """The entity's stored model outputs (its ``generation_config``), or None
     for exports without them."""
@@ -240,6 +255,9 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
             include_source_columns=_optional(sys_def, "include_source_columns"),
             enable_ghost_records=_optional(sys_def, "enable_ghost_records"),
             delivery_method=_optional(sys_def, "delivery_method"),
+            dbt_source_name=_text(sys_def, "dbt_source_name"),
+            sources_file=_text(sys_def, "sources_file"),
+            dbt_properties=_mapping(sys_def, "dbt_properties"),
         )
         for table_def in sys_def.tables:
             identifier = f"{sys_def.name}|{table_def.table_name}"
@@ -257,6 +275,13 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
                 enable_ghost_records=_optional(table_def, "enable_ghost_records"),
                 sequence_column=_optional(table_def, "sequence_column"),
                 delivery_method=_optional(table_def, "delivery_method"),
+                warehouse_identifier=_text(table_def, "identifier"),
+                dbt_properties=_mapping(table_def, "dbt_properties"),
+                data_tests=(
+                    list(table_def.data_tests)
+                    if "data_tests" in table_def.model_fields_set
+                    else None
+                ),
                 outputs=_outputs(table_def),
             )
             # Exports from before these existed don't carry them; the table
@@ -290,6 +315,11 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
                     datatype=col.datatype or "",
                     description=col.description,
                     is_missing=_given(col, "is_missing"),
+                    data_tests=(
+                        list(col.data_tests)
+                        if "data_tests" in col.model_fields_set
+                        else None
+                    ),
                 )
             # Exports from before derived columns existed don't list them;
             # leave the table's derived columns alone for those.

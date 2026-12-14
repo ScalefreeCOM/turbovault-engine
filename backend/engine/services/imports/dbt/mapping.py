@@ -55,6 +55,7 @@ from engine.services.imports.dbt.datavault4dbt import (
 from engine.services.imports.dbt.extract import is_unresolved
 from engine.services.imports.dbt.index import DbtModel, ProjectIndex
 from engine.services.imports.dbt.project_settings import ProjectSettingsMapping
+from engine.services.imports.dbt.source_properties import SourcePropertiesMapping
 from engine.services.imports.domain import (
     CLEAR,
     DDerivedColumn,
@@ -327,7 +328,7 @@ def _find_column(columns: dict[str, DSourceColumn], name: str) -> DSourceColumn 
 # ---------------------------------------------------------------------------
 
 
-class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
+class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapping):
     def __init__(
         self,
         artifacts: DbtArtifacts,
@@ -417,6 +418,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
         self._assign_groups()
         self._apply_model_settings()
         self._finish_tables()
+        self._finish_sources()
         self.domain.project_settings = self._project_settings()
         self._report_unmapped()
         return self.domain, self.issues
@@ -568,17 +570,37 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 database = None
         return schema, str(database) if database else None
 
-    @staticmethod
-    def _source_spelling(node: dict[str, Any]) -> str | None:
-        """A source system's name as TurboVault spells it, when its generated
-        sources.yml names it in a table's default description ("Source table
-        from TPCH" for the dbt source ``tpch``)."""
+    def _source_spelling(self, node: dict[str, Any]) -> str | None:
+        """A source system's name as TurboVault spells it, where its generated
+        files name it: a stage's default description ("Staging model for
+        Customer from TPCH" for the dbt source ``tpch``), or a table's in the
+        sources.yml TurboVault wrote before spec D48 ("Source table from
+        TPCH")."""
+        source_name = str(node.get("source_name") or "")
         match = re.fullmatch(
             r"Source table from (.+)", str(node.get("description") or "").strip()
         )
-        if match and dbt_source_name(match.group(1)) == str(node.get("source_name")):
+        if match and dbt_source_name(match.group(1)) == source_name:
             return match.group(1)
-        return None
+        return self._stage_spellings().get(source_name)
+
+    def _stage_spellings(self) -> dict[str, str]:
+        """The spellings the stages' default descriptions give their dbt
+        sources, by dbt source name."""
+        if not hasattr(self, "_spellings"):
+            self._spellings: dict[str, str] = {}
+            for model in self.index.models_with("stage"):
+                read = stage_source(model.call.params.get("source_model"))
+                match = re.fullmatch(
+                    r"Staging model for .+ from (.+)",
+                    str(model.node.get("description") or "").strip(),
+                )
+                if read is None or read[0] != "source" or match is None:
+                    continue
+                source_name = read[1][0]
+                if dbt_source_name(match.group(1)) == source_name:
+                    self._spellings.setdefault(source_name, match.group(1))
+        return self._spellings
 
     def _system_for(
         self, node: dict[str, Any], *, name: str | None = None
@@ -695,16 +717,8 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping):
                 columns=self._columns(node["unique_id"], node.get("columns") or {}),
             )
             system.tables[identifier] = table
-            if node.get("identifier") and node["identifier"] != physical:
-                self._issue(
-                    None,
-                    "warning",
-                    Code.DBT_PARAMETER_UNSUPPORTED,
-                    f"Source table '{node.get('source_name')}.{physical}' reads the "
-                    f"table '{node['identifier']}': TurboVault's sources.yml names "
-                    "tables by their name only, so add the identifier back by hand",
-                    entity=EntityRef(type="source_table", name=physical),
-                )
+            # Its dbt properties, file and tests: _finish_sources
+            self._note_source_node(system, identifier, node)
         return system, table
 
     def _kept_in_dbt(self, node: dict[str, Any]) -> str:

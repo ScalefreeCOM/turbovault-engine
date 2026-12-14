@@ -709,7 +709,10 @@ def _render_stage(
     # Without this, quoted names like "TPCH_SF1"."Customer" don't match the
     # lowercase table names that PostgreSQL stores by default.
     source_schema = _normalise_source_id(stage.source_schema, dialect)
-    source_table = _normalise_source_id(stage.source_table, dialect)
+    # The warehouse table, where the dbt source names it otherwise (spec D48)
+    source_table = _normalise_source_id(
+        stage.source_identifier or stage.source_table, dialect
+    )
 
     hashed_columns: dict[str, Any] = {}
     for hk in stage.hashkeys:

@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from engine.services.naming import spelled_folder_name, technical_name
@@ -66,6 +66,24 @@ def main_source_system(systems: Iterable[str | None]) -> str | None:
         return None
     top = max(counts.values())
     return min(system for system, count in counts.items() if count == top)
+
+
+def relative_yaml_path(text: str | None) -> Path | None:
+    """A file path stored for the dbt project (a source's ``sources_file``),
+    when it is a .yml/.yaml file inside it: relative, without ``..``."""
+    text = (text or "").strip().replace("\\", "/")
+    if not text:
+        return None
+    path = PurePosixPath(text)
+    if (
+        path.is_absolute()
+        or re.match(r"^[A-Za-z]:", text)
+        or ".." in path.parts
+        or path.suffix.lower() not in (".yml", ".yaml")
+        or path.stem in ("", ".")
+    ):
+        return None
+    return Path(*path.parts)
 
 
 def folder_name(name: str) -> str:
@@ -318,6 +336,10 @@ class GenerationConfig:
     # Whether the models of a kind get their .yml file; a kind left out does
     # (a model's own ModelOutput.generate_yaml wins)
     model_yaml: dict[str, bool] = field(default_factory=dict)
+
+    # Which columns of a source table its dbt source lists: all, or described
+    # (those with a description or a test)
+    source_columns: str = "all"
 
     # Validation mode
     mode: Literal["strict", "lenient"] = "strict"

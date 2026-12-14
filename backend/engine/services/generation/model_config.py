@@ -24,6 +24,7 @@ from typing import Any
 from markupsafe import Markup
 
 from engine.services.export.models import ModelOutputDef
+from engine.services.expressions import expression_text
 
 # Keys the block writes first, in this order; the rest follow as given.
 _LEADING_KEYS = ("materialized", "alias", "schema", "database", "tags")
@@ -42,7 +43,11 @@ def jinja_literal(value: Any) -> str:
 
     Strings take single quotes, or double quotes when they contain single
     quotes but no double quotes (``"{{ macro('x') }}"`` reads best that way).
+    A stored expression (``engine.services.expressions``) is written as it
+    is: dbt evaluates it.
     """
+    if (text := expression_text(value)) is not None:
+        return text
     if isinstance(value, bool):
         return "true" if value else "false"
     if value is None:

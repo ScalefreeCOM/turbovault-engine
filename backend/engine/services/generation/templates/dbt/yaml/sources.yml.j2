@@ -1,12 +1,15 @@
 [# sources.yml Template #]
-[# Defines source and its tables for the dbt project #]
-[# Source names are written as found in the source database. A table or #]
-[# column whose name only works quoted (spaces, hyphens, ...) gets dbt's #]
-[# identifier quoting; every other name keeps the adapter's default. #]
+[# Declares dbt sources and their tables: TurboVault's file of one source #]
+[# system, or the file the dbt project declares them in (spec D48). #]
+[# A source is named as the dbt project names it (dbt_source_name), else #]
+[# lowercase. A table or column whose name only works quoted (spaces, #]
+[# hyphens, ...) gets dbt's identifier quoting; every other name keeps the #]
+[# adapter's default. Stored dbt properties and tests are written as they are. #]
 version: 2
 
 sources:
-  - name: [[ source.name | technical_name ]]
+[% for source in sources %]
+  - name: [[ (source.dbt_source_name or (source.name | technical_name)) | yaml_scalar ]]
 [% if source.description %]
     description: [[ source.description | yaml_quote ]]
 [% endif %]
@@ -14,17 +17,34 @@ sources:
     database: [[ source.database_name | yaml_scalar ]]
 [% endif %]
     schema: [[ source.schema_name | yaml_scalar ]]
+[% if source.dbt_properties %]
+[[ source.dbt_properties | yaml_block(4) ]]
+[% endif %]
     tables:
 [% for table in source.tables %]
       - name: [[ table.table_name | yaml_scalar ]]
-[% if table.table_name | needs_identifier_quoting %]
+[% if table.identifier %]
+        identifier: [[ table.identifier | yaml_scalar ]]
+[% endif %]
+[% if (table.identifier or table.table_name) | needs_identifier_quoting and "quoting" not in table.dbt_properties %]
         quoting:
           identifier: true
 [% endif %]
-        description: [[ (table.description or ("Source table from " ~ source.name)) | yaml_quote ]]
-        columns:
+[% if table.description %]
+        description: [[ table.description | yaml_quote ]]
+[% endif %]
+[% if table.dbt_properties %]
+[[ table.dbt_properties | yaml_block(8) ]]
+[% endif %]
+[% if table.data_tests %]
+        data_tests:
+[[ table.data_tests | yaml_block(10) ]]
+[% endif %]
 [# A missing column isn't in the source: its stage adds it #]
-[% for column in table.columns if not column.is_missing %]
+[% set columns = table.columns | rejectattr("is_missing") | list %]
+[% if columns %]
+        columns:
+[% for column in columns %]
           - name: [[ column.column_name | yaml_scalar ]]
 [% if column.column_name | needs_identifier_quoting %]
             quote: true
@@ -35,6 +55,12 @@ sources:
 [% endif %]
 [% if column.description %]
             description: [[ column.description | yaml_quote ]]
+[% endif %]
+[% if column.data_tests %]
+            data_tests:
+[[ column.data_tests | yaml_block(14) ]]
+[% endif %]
+[% endfor %]
 [% endif %]
 [% endfor %]
 [% endfor %]

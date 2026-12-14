@@ -224,6 +224,7 @@ def _build_dbt_config(
         # Passed through as-is: the generator validates kinds and names.
         model_materializations=runtime_config.model_materializations,
         model_yaml=dict(runtime_config.model_yaml or {}),
+        source_columns=runtime_config.source_columns,
         generate_profiles_yml=runtime_config.generate_profiles_yml,
         # Same as global_vars: `render_profiles_yml` owns validating this.
         profiles=runtime_config.profiles,

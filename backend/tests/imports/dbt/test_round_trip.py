@@ -220,3 +220,74 @@ def _generate_back_into(project, dbt_project: Path, config, profiles: Path) -> N
     assert "write.model_defined_twice" not in codes
     assert (dbt_project / "dbt_project.yml").read_text(encoding="utf-8") == own
     _dbt("parse", cwd=dbt_project, profiles=profiles)
+
+
+def test_dbt_reads_the_sources_as_the_project_declared_them(django_setup, tmp_path):
+    """The sources TurboVault writes from what it imported (spec D48): dbt
+    finds the same warehouse tables, freshness, queries and tests."""
+    import json
+
+    import yaml
+    from engine.models import Project
+    from engine.services.generation import generate
+    from engine.services.generation.types import GenerationOptions
+
+    from tests.imports.dbt.test_dbt_mapping import import_shop, shop
+    from tests.imports.dbt.test_project_files import (
+        LOADED_QUERY,
+        PAYMENTS,
+        WEBSHOP_CARTS,
+        WEBSHOP_CUSTOMERS,
+        _source_test,
+    )
+
+    tests = [
+        _source_test(
+            "accepted_values",
+            "Webshop",
+            "customers",
+            column="EMAIL",
+            arguments={"values": ["a@example.com"]},
+            config={"severity": "warn"},
+        ),
+        _source_test("unique", "Webshop", "carts", column="CART_ID"),
+    ]
+    path = shop(tmp_path, *tests, sources=(WEBSHOP_CUSTOMERS, WEBSHOP_CARTS, PAYMENTS))
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["metadata"]["dbt_version"] = "1.12.0"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    project = Project.objects.create(name="webshop")
+    assert import_shop(project, path).status == "success"
+    generated = tmp_path / "generated"
+    report = generate(
+        project=project,
+        output_type="dbt",
+        output_path=generated,
+        options=GenerationOptions(),
+    )
+    assert report.status == "success", report.issues
+    profile = yaml.safe_load((generated / "dbt_project.yml").read_text())["profile"]
+
+    parsed = _parse(generated, tmp_path / "parsed", profiles_dir(tmp_path, profile))
+
+    result = json.loads((parsed / "target" / "manifest.json").read_text())
+    sources = {
+        (node["source_name"], node["name"]): node for node in result["sources"].values()
+    }
+    customers = sources[("Webshop", "customers")]
+    assert customers["identifier"] == "WS_CUSTOMERS_V2"
+    assert customers["freshness"]["warn_after"] == {"count": 12, "period": "hour"}
+    assert customers["loaded_at_query"] == LOADED_QUERY
+    assert customers["meta"] == {"owner": "web team", "pii": True}
+    assert sources[("payments", "transfers")]["tags"] == ["finance"]
+    found = {
+        node["test_metadata"]["name"]: node
+        for node in result["nodes"].values()
+        if node["resource_type"] == "test" and node.get("test_metadata")
+    }
+    accepted = found["accepted_values"]
+    assert accepted["test_metadata"]["kwargs"]["values"] == ["a@example.com"]
+    assert accepted["column_name"] == "EMAIL"
+    assert accepted["config"]["severity"].lower() == "warn"
+    # A table's test naming a column the table doesn't list
+    assert found["unique"]["test_metadata"]["kwargs"]["column_name"] == "CART_ID"

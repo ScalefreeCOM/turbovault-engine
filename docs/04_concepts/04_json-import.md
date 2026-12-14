@@ -121,6 +121,12 @@ the main hash key and the position. A reference table satellite's
 satellite column (the v1 view's hash diff, load end date or is-current flag)
 is stored as `include_other` / `exclude_other`.
 
+The dbt source fields (spec D48) round-trip the same way: a system's
+`dbt_source_name`, `sources_file` and `dbt_properties`, a table's
+`identifier`, `dbt_properties` and `data_tests`, a column's `data_tests`. A
+file without them leaves the project's values alone; `null` or `""` empties the
+names and the file, `{}` and `[]` the properties and tests.
+
 ### Options and settings
 
 The options of stages, hubs, links, satellites, PITs and snapshot controls

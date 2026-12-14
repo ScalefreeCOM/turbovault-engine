@@ -218,8 +218,8 @@ def test_sources_yml_carries_every_description(documented_project, tmp_path):
     assert source["description"] == "The CRM system"
     tables = {t["name"]: t for t in source["tables"]}
     assert tables["customer"]["description"] == "One row per customer"
-    # A table without one keeps the generated default, now naming its system.
-    assert tables["orders"]["description"] == "Source table from CRM"
+    # A table without one gets none (spec D48: no invented description)
+    assert "description" not in tables["orders"]
     columns = {c["name"]: c for c in tables["customer"]["columns"]}
     assert columns["C_CUSTKEY"]["description"] == TRICKY
     assert "description" not in columns["C_PHONE"]

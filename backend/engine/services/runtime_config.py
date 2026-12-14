@@ -129,6 +129,9 @@ class EngineRuntimeConfig:
     # their .yml file; a kind left out does. A model's own setting
     # (ModelOutput.generate_yaml) wins.
     model_yaml: dict[str, bool] = field(default_factory=dict, hash=False)
+    # Which columns of a source table its dbt source lists: all, or described
+    # (those with a description or a test)
+    source_columns: str = "all"
 
     # Opt-in profiles.yml. `profiles` maps a profile name to
     # `{"target": ..., "outputs": {<target>: {"type": <adapter>, ...}}}` and is
@@ -256,6 +259,7 @@ class EngineRuntimeConfig:
             export_sources=config.output.export_sources,
             generate_tests=config.output.generate_tests,
             model_yaml=dict(config.output.model_yaml),
+            source_columns=config.output.source_columns,
             generate_dbml=config.output.generate_dbml,
             sqlmesh_dialect=sm.dialect,
             sqlmesh_gateway=sm.gateway,

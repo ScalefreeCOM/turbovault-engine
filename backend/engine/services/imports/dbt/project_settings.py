@@ -29,6 +29,7 @@ from engine.services.config_schema import (
 )
 from engine.services.export.model_outputs import dbt_source_name, entity_base_name
 from engine.services.generation import project_yml
+from engine.services.generation.dbt_target import read_record
 from engine.services.generation.folder_config import (
     KIND_LAYERS,
     FolderConfig,
@@ -89,6 +90,7 @@ _OUTPUT_FIELDS = (
     "materialized",
     "tags",
     "config",
+    "generate_yaml",
 )
 _NAMING_KEYS = (
     "hashkey_naming",
@@ -406,6 +408,8 @@ class ProjectSettingsMapping:
                 self.config, folders, prestaging=self._has_prestages()
             ),
         )
+        # The dbt project's YAML files and the models they describe
+        yaml_files: dict[str, list[str]] = {}
         for item in self._tracked_outputs:
             group = self._group_of(item.entity)
             folder = _folder(item.model)
@@ -439,6 +443,11 @@ class ProjectSettingsMapping:
             )
             if stored_folder:
                 fields["folder"] = stored_folder
+            yaml_file = self._project_yaml_file(item.model)
+            if yaml_file is not None:
+                yaml_files.setdefault(yaml_file, []).append(item.model.name)
+                if self.source.keep_model_yaml:
+                    fields["generate_yaml"] = False
             if not fields:
                 continue
             output = item.outputs.get(item.kind) or DModelOutput(kind=item.kind)
@@ -446,6 +455,65 @@ class ProjectSettingsMapping:
                 if name in fields:
                     setattr(output, name, fields[name])
             item.outputs[item.kind] = output
+        self._report_model_yaml(yaml_files)
+
+    def _project_yaml_file(self, model: DbtModel) -> str | None:
+        """The dbt project's YAML file that describes *model*, relative to
+        the project; None without one, or when TurboVault wrote it (its
+        generation record in the project lists it)."""
+        path = str(model.node.get("patch_path") or "").split("://", 1)[-1]
+        if not path or self._written_by_turbovault(path):
+            return None
+        return path
+
+    def _written_by_turbovault(self, path: str) -> bool:
+        """Whether TurboVault wrote the dbt project's file *path* (relative
+        to the project): its generation record in the project lists it."""
+        if not hasattr(self, "_generated_files"):
+            paths = self.artifacts.paths
+            root = paths.dbt_project.parent if paths and paths.dbt_project else None
+            self._generated_files = set(read_record(root)) if root else set()
+        return path.replace("\\", "/") in self._generated_files
+
+    def _report_model_yaml(self, yaml_files: dict[str, list[str]]) -> None:
+        """Which models the dbt project's YAML files describe, and what
+        becomes of their YAML."""
+        if not yaml_files:
+            return
+        models = sum(len(names) for names in yaml_files.values())
+        files = sorted(yaml_files)
+        listed = ", ".join(f"'{f}'" for f in files[:5])
+        if len(files) > 5:
+            listed += f" and {len(files) - 5} more"
+        if self.source.keep_model_yaml:
+            self._issue(
+                None,
+                "info",
+                Code.DBT_MODEL_YAML_KEPT,
+                f"{models} models keep the YAML the dbt project describes them "
+                f"in ({len(files)} files: {listed}): TurboVault writes no YAML "
+                "file for them (generate_yaml off), so their descriptions and "
+                "tests stay as they are",
+                suggestion=(
+                    "To have TurboVault write a YAML file per model, import with "
+                    "keep_model_yaml off (--replace-model-yaml) and remove the "
+                    "models' entries from these files"
+                ),
+            )
+            return
+        self._issue(
+            None,
+            "warning",
+            Code.DBT_MODEL_YAML_REPLACED,
+            f"{models} models are described in the dbt project's YAML files "
+            f"({listed}), and TurboVault writes a YAML file for each: dbt finds "
+            "them twice until their entries are removed from these files. Their "
+            "tests there aren't imported",
+            suggestion=(
+                "Remove the models' entries from these files when TurboVault's "
+                "files land, or import with keep_model_yaml on"
+            ),
+        )
 
     # -- project settings (spec D22, D28) --------------------------------------
 
@@ -459,6 +527,7 @@ class ProjectSettingsMapping:
         self._suggest_tags()
         self._suggest_folders()
         self._suggest_dbt_project()
+        self._suggest_source_columns()
         return ProjectSettings(suggestions=self._suggestions, found=self._found)
 
     def _suggest(
