@@ -77,6 +77,41 @@ class SourceSystem(models.Model):
         help_text="Optional description of the source system",
     )
 
+    # The dbt source as a dbt project declares it (spec D48)
+    dbt_source_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=(
+            "The source's name in dbt, as source() calls name it, where it "
+            "differs from the lowercase name TurboVault derives (e.g. Webshop "
+            "for the system Webshop). Written into the sources file and the stages' "
+            "source_model"
+        ),
+    )
+
+    sources_file = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text=(
+            "The file declaring this dbt source, relative to the dbt project "
+            "(e.g. models/sources/webshop.yml). Sources naming the same file "
+            "are written into it together. Empty: TurboVault's sources folder "
+            "and source__<name>.yml"
+        ),
+    )
+
+    dbt_properties = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Further properties of the dbt source as its sources file has them "
+            "(freshness, loaded_at_field, loader, meta, tags, quoting, config, "
+            "...), written back as they are"
+        ),
+    )
+
     # Defaults for this system's tables. A table that sets none inherits
     # these; a system that sets none inherits the project's.
     record_source_value = models.CharField(
@@ -335,6 +370,37 @@ class SourceTable(models.Model):
         help_text=_DELIVERY_METHOD_HELP,
     )
 
+    # The dbt source table as a dbt project declares it (spec D48)
+    identifier = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=(
+            "The table's name in the warehouse where it differs from its name "
+            "(dbt's identifier): dbt reads this table for it"
+        ),
+    )
+
+    dbt_properties = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Further properties of the dbt source table as its sources file "
+            "has them (freshness, loaded_at_field, meta, tags, quoting, "
+            "external, ...), written back as they are"
+        ),
+    )
+
+    data_tests = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "The table's dbt tests in the sources file, as written there (e.g. "
+            "[{'dbt_utils.expression_is_true': {'arguments': {'expression': "
+            "'amount >= 0'}}}])"
+        ),
+    )
+
     description = models.TextField(
         blank=True,
         null=True,
@@ -404,6 +470,15 @@ class SourceColumn(models.Model):
             "The column no longer exists in the source: the stage adds it with "
             "NULL values of its data type (datavault4dbt's missing_columns), so "
             "mappings, hash diffs and payloads keep working"
+        ),
+    )
+
+    data_tests = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "The column's dbt tests in the sources file, as written there "
+            "(e.g. ['not_null', {'accepted_values': {'values': ['a', 'b']}}])"
         ),
     )
 

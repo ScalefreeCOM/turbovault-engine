@@ -94,6 +94,8 @@ class Code:
     DBT_COLUMN_UNKNOWN = "dbt.column_unknown"
     DBT_RESOURCE_NOT_IMPORTED = "dbt.resource_not_imported"
     DBT_MODELS_LEFT_OUT = "dbt.models_left_out"
+    DBT_MODEL_YAML_KEPT = "dbt.model_yaml_kept"
+    DBT_MODEL_YAML_REPLACED = "dbt.model_yaml_replaced"
     DBT_ENTITY_NOT_DATAVAULT4DBT = "dbt.entity_not_datavault4dbt"
     DBT_MACROS_OVERRIDDEN = "dbt.macros_overridden"
 

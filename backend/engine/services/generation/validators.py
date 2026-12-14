@@ -11,6 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from engine.services.generation.folder_config import relative_yaml_path
 from engine.services.generation.name_validation import validate_names
 from engine.services.source_values import ValueKind, classify
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
         ProjectExport,
         SatelliteDefinition,
         SnapshotControlDefinition,
-        SourceDefinition,
+        SourceSystemDef,
         StageDefinition,
         StageHashdiffDef,
         StageHashkeyDef,
@@ -358,14 +359,14 @@ def _validate_models(
     return result
 
 
-def _validate_source(source: SourceDefinition) -> ValidationResult:
+def _validate_source(source: SourceSystemDef) -> ValidationResult:
     """Validate a source definition."""
     result = ValidationResult()
 
     if not source.schema_name:
         result.add_error(
             entity_type="source",
-            entity_name=source.source_system,
+            entity_name=source.name,
             field="schema_name",
             message="Source must have a schema name",
             code="SRC_001",
@@ -374,10 +375,23 @@ def _validate_source(source: SourceDefinition) -> ValidationResult:
     if not source.tables:
         result.add_warning(
             entity_type="source",
-            entity_name=source.source_system,
+            entity_name=source.name,
             field="tables",
             message="Source has no tables defined",
             code="SRC_002",
+        )
+
+    if source.sources_file and relative_yaml_path(source.sources_file) is None:
+        result.add_error(
+            entity_type="source",
+            entity_name=source.name,
+            field="sources_file",
+            message=(
+                f"The sources file '{source.sources_file}' isn't a .yml file "
+                "inside the dbt project (a relative path such as "
+                "models/sources/crm.yml)"
+            ),
+            code="SRC_003",
         )
 
     return result

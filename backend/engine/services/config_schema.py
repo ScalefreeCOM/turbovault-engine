@@ -663,6 +663,15 @@ class OutputConfiguration(BaseModel):
         ),
     )
 
+    source_columns: Literal["all", "described"] = Field(
+        "all",
+        description=(
+            "Which columns of a source table its dbt source lists: all, or "
+            "described, only those with a description or a test (a dbt "
+            "project's sources often list none)"
+        ),
+    )
+
     generate_dbml: bool = Field(
         False,
         description="Whether to generate DBML file alongside dbt project (for future use)",

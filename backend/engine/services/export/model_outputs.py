@@ -55,6 +55,14 @@ def dbt_source_name(source_system_name: str) -> str:
     return technical_name(source_system_name)
 
 
+def source_name_in_dbt(source_system: Any) -> str:
+    """The name ``source()`` calls give a source system's dbt source: the one
+    its dbt project declares (``dbt_source_name``, spec D48), else
+    ``dbt_source_name``'s."""
+    declared = getattr(source_system, "dbt_source_name", "") or ""
+    return declared or dbt_source_name(source_system.name)
+
+
 def entity_base_name(parent_physical_name: str) -> str:
     """Derive a base name: lowercase and strip a trailing DV type suffix.
 

@@ -12,13 +12,16 @@ section is completed when the Engine change lands).
 
 | # | Change | Status | Studio work |
 |---|--------|--------|-------------|
-| 1 | [Stage hashes as the entities define them; multi-active tables; kept hash columns](#1-stage-hashes-as-the-entities-define-them-multi-active-tables-kept-hash-columns) | In review (PR #262) | Fields on source tables, Satellite columns and reference table assignments (migration 0034); stage template refreshed (0035); copy for six import and two validation codes |
+| 1 | [Stage hashes as the entities define them; multi-active tables; kept hash columns](#1-stage-hashes-as-the-entities-define-them-multi-active-tables-kept-hash-columns) | Merged (PR #262) | Fields on source tables, Satellite columns and reference table assignments (migration 0034); stage template refreshed (0035); copy for six import and two validation codes |
+| 2 | [Model YAML the dbt project keeps](#2-model-yaml-the-dbt-project-keeps) | In review (PR #264) | An import option (`keep_model_yaml`); copy for two import codes |
+| 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | In review (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
+| 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | In review (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
 
 ---
 
 ## 1. Stage hashes as the entities define them; multi-active tables; kept hash columns
 
-**Status:** In review (PR #262). Background: spec D38–D45 in
+**Status:** Merged (PR #262). Background: spec D38–D45 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 ### Data model (migration `0034_stage_fidelity`)
@@ -94,3 +97,150 @@ names, and a name that isn't a satellite column goes to `include_other` / `exclu
 - Copy for `dbt.link_hub_order`, `dbt.hub_source_added`, `dbt.hash_columns_kept`, `dbt.hash_columns_dropped`,
   `validate.stage.missing_hashkey`, `validate.satellite.no_hashdiff_columns`; the extended `dbt.hash_inputs_differ`
   and `dbt.column_unknown`.
+
+---
+
+## 2. Model YAML the dbt project keeps
+
+**Status:** In review (PR #264). Background: spec D46 and §9.8 in
+[`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
+
+dbt projects often describe their models in shared YAML files (a folder's `_models.yml`). TurboVault writing its
+own YAML file per model would define those models twice in dbt.
+
+### Import option
+
+`DbtSource.keep_model_yaml: bool = True` (CLI `turbovault import --keep-model-yaml` / `--replace-model-yaml`).
+
+- **On (default):** a model whose dbt node has a `patch_path` in a file of the project gets
+  `ModelOutput.generate_yaml = false`. TurboVault writes no YAML for it; its description, columns and tests stay in
+  the project's file. Info `dbt.model_yaml_kept`: "N models keep the YAML the dbt project describes them in (M
+  files: ...)".
+- **Off:** models get TurboVault's YAML file like new models (`generate_yaml` empty = the project's per-kind
+  setting). Warning `dbt.model_yaml_replaced` lists the project's files: their entries for these models must be
+  removed, or dbt finds the models twice. Tests in those files aren't imported.
+- A YAML file that TurboVault's generation record (`.turbovault/generated.json`) lists is TurboVault's own: such a
+  model is treated like a new one in both modes.
+
+Model outputs are replaced wholesale on import, so `generate_yaml` is set (or emptied) on every import.
+
+**Studio:**
+- dbt import dialog: a checkbox "Keep the dbt project's YAML files for their models" (default on), with the hint
+  that off means removing the models' entries from those files by hand.
+- Copy for `dbt.model_yaml_kept` (info) and `dbt.model_yaml_replaced` (warning).
+- Model output form: `generate_yaml` already exists (item 31 of the first notes); an imported model may now arrive
+  with it off.
+
+---
+
+## 3. `config()` values the model computes
+
+**Status:** In review (PR #264). Background: spec D47 and §9.8.
+
+A model may compute a `config()` value: `post_hook=my_macro(flag=false)`, `enabled=var('load_x')`. dbt's manifest
+records such a value as text, indistinguishable from a string; written back as a string, a hook would run the
+macro's text as SQL. The import now reads the model's own `config(...)` call.
+
+### Stored form
+
+In `ModelOutput.config` (the JSON object of further dbt settings), a computed value is stored as
+
+```json
+{"post_hook": {"__expression__": "my_macro(\n    flag=false\n)"}}
+```
+
+with the argument's text exactly as the model writes it (line breaks kept). In a list (hooks), only the computed
+items are such objects: `{"pre_hook": ["select 1", {"__expression__": "my_macro(1)"}]}`. Literal values stay plain
+JSON values as before. The dedicated settings (materialized, alias, schema, database, tags) never hold one.
+
+### Generation
+
+`config()` writes an expression's text unquoted (`post_hook=my_macro(...)`), so dbt evaluates it as the original
+model did.
+
+**Studio:**
+- Settings editor for a model output's `config`: show an expression as code (e.g. a Jinja badge plus the text), not
+  as an object with a `__expression__` key. Editing: a "Jinja expression" toggle per value stores
+  `{"__expression__": text}`; off stores a plain string.
+- Validation on save: an expression object has exactly the one key and a string value.
+
+---
+
+## 4. Sources as the dbt project declares them
+
+**Status:** In review (PR #264). Background: spec D48 and §9.8.
+
+TurboVault writes the sources files of the dbt projects it generates. An imported project's sources now come back
+the way the project declared them: the source's name as written, its file, the warehouse table of each table,
+freshness and other properties, and the tests.
+
+### Data model (migration `0036_dbt_sources`)
+
+| Model | Field | Type | Meaning |
+|-------|-------|------|---------|
+| `SourceSystem` | `dbt_source_name` | string, default `""` | The dbt source's name where it differs from the lowercase name TurboVault derives (`Webshop`; empty: `webshop`). `source()` calls are case-sensitive. |
+| `SourceSystem` | `sources_file` | string (500), default `""` | The file the dbt source is written into, relative to the dbt project (`models/sources/webshop.yml`). Systems naming the same file are written into it together. Empty: `<sources folder>/source__<name>.yml` as before. |
+| `SourceSystem` | `dbt_properties` | JSON object, default `{}` | Further properties of the dbt source, written into its entry as stored (e.g. `{"loader": "fivetran", "config": {"freshness": {...}}}`). |
+| `SourceTable` | `identifier` | string, default `""` | The warehouse table dbt reads (dbt's `identifier`) where it differs from the table's name. |
+| `SourceTable` | `dbt_properties` | JSON object, default `{}` | Further properties of the dbt source table (freshness, `loaded_at_field`, `loaded_at_query`, meta, tags, quoting, external, other configs). |
+| `SourceTable` | `data_tests` | JSON list, default `[]` | The table's tests, entries as dbt lists them (`"not_null"` or `{"dbt_utils.expression_is_true": {"arguments": {...}, "config": {...}}}`). |
+| `SourceColumn` | `data_tests` | JSON list, default `[]` | The column's tests, same form. |
+
+Keys TurboVault writes itself are ignored in `dbt_properties`: on a system `name`, `description`, `database`,
+`schema`, `tables`; on a table `name`, `identifier`, `description`, `columns`, `data_tests`, `tests`.
+
+JSON export and import: `sources[].dbt_source_name`, `sources_file`, `dbt_properties`;
+`sources[].tables[].identifier`, `dbt_properties`, `data_tests`; `...columns[].data_tests`. A field left out keeps
+the stored value; `null`/`""` empties the names and the file, `{}`/`[]` the properties and tests.
+`StageDefinition` (template context) has `dbt_source_name` (always filled: the declared name, else the lowercase
+one) and `source_identifier` (the table's `identifier`, else empty; SQLMesh stages read that table);
+`PrejoinDefinitionExport` has `target_dbt_source_name` (output only).
+
+### Setting
+
+`output.source_columns`: `all` (default) or `described`. With `described`, a dbt source lists only the columns that
+have a description or a test (a dbt project's sources often list none). Runtime config `source_columns`; the dbt
+import suggests `described` (`dbt.setting_suggested`, "N of M source tables list their columns") where fewer than
+half the project's source tables list columns; `--apply-settings` writes it to `output.source_columns`.
+
+### Generation (generated output changes)
+
+- **Every project:** a source table without a description gets none (it was "Source table from X"). A table
+  without columns gets no `columns:` key (it was written empty, which dbt rejects).
+- One sources file per `sources_file` (several sources in one file), else per system as before.
+- The source's `name:` is `dbt_source_name` when set. The stage's `source_model` and a prejoin's `src_name` use it
+  too. A table's quoting check uses its `identifier` when it has one.
+- `identifier:`, `dbt_properties` (block YAML, a multi-line `loaded_at_query` as a literal block), `data_tests:`
+  on tables and columns.
+- **Stage template:** migration `0037_refresh_templates_dbt_sources` replaces unedited copies of the previous stage
+  template. An edited copy without `dbt_source_name` gets `render.template_outdated` (TPL_003) naming the declared
+  source name where it differs. Studio-stored stage templates need the same update.
+- **Writing into a dbt project:** when TurboVault replaces a project's own YAML file (the source's file), the
+  file's other entries (`models:`, `seeds:`, ...) are kept in `<file>__kept.yml` too, not only source tables
+  (`write.sources_kept`, message reworded).
+
+### Validation (new code, error)
+
+- `validate.source.sources_file_invalid`: `sources_file` is absolute, leads out of the project (`..`), or isn't a
+  `.yml`/`.yaml` file. (Also fixed: a source system without tables, or without a schema, crashed validation
+  instead of reporting `validate.source.no_tables` / `no_schema`.)
+
+### dbt import
+
+- Fills all of the above from the manifest. A value all tables of a source share (e.g. freshness) goes onto the
+  source; the rest stays on the table. Where dbt reads them follows the manifest's dbt version: from dbt 1.10,
+  freshness, `loaded_at_field`, `loaded_at_query`, meta and tags go under `config:`; before, they are top-level.
+- Tests: the root project's generic tests on the source tables, with arguments (under `arguments:` from dbt 1.12
+  or where the project's `require_generic_test_arguments_property` flag is on) and config. Singular tests stay in
+  the project.
+- A source table reading another warehouse table no longer gets `dbt.parameter_unsupported`.
+
+**Studio:**
+- Source system form: "dbt source name" (placeholder: the lowercase name) and "Sources file" (relative path,
+  validated like above), plus a JSON editor (or read-only view) for "Further dbt properties".
+- Source table form: "Warehouse table (identifier)", "Further dbt properties" (JSON), "Tests" (read-only list at
+  first).
+- Source column grid: a "Tests" column (read-only at first).
+- Project settings: `source_columns` (All columns / Only described columns).
+- Copy for `validate.source.sources_file_invalid`; the reworded `write.sources_kept`.
+- Generated output preview: sources files are no longer one per system when systems share a file.

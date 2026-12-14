@@ -123,6 +123,17 @@ def import_metadata_cmd(
             ),
         ),
     ] = None,
+    keep_model_yaml: Annotated[
+        bool,
+        typer.Option(
+            "--keep-model-yaml/--replace-model-yaml",
+            help=(
+                "dbt: keep the project's YAML files for the models they describe "
+                "(TurboVault writes none for them), or write a YAML file per "
+                "model (remove the project's entries for them then)"
+            ),
+        ),
+    ] = True,
     apply_settings: Annotated[
         bool | None,
         typer.Option(
@@ -233,6 +244,7 @@ def import_metadata_cmd(
         import_tags=not no_tags,
         import_business_vault=import_business_vault,
         exclude_folders=exclude_folders or [],
+        keep_model_yaml=keep_model_yaml,
         apply_settings=apply_settings,
         dbt_files_shown=dbt_files_shown,
     )
@@ -254,6 +266,7 @@ def _run_import(
     import_tags: bool = True,
     import_business_vault: bool = False,
     exclude_folders: list[str] | None = None,
+    keep_model_yaml: bool = True,
     apply_settings: bool | None = None,
     dbt_files_shown: bool = False,
 ) -> None:
@@ -281,6 +294,7 @@ def _run_import(
         import_tags=import_tags,
         import_business_vault=import_business_vault,
         exclude_folders=exclude_folders or [],
+        keep_model_yaml=keep_model_yaml,
     )
     if src is None:
         print_error(
@@ -606,6 +620,7 @@ def _build_source(
     import_tags: bool = True,
     import_business_vault: bool = False,
     exclude_folders: list[str] | None = None,
+    keep_model_yaml: bool = True,
 ) -> Any | None:
     """Build the right SourceInput subtype from the path (and --format).
 
@@ -630,6 +645,7 @@ def _build_source(
             import_tags=import_tags,
             import_business_vault=import_business_vault,
             exclude_folders=exclude_folders or [],
+            keep_model_yaml=keep_model_yaml,
         )
     sources = {
         "excel": ExcelSource,

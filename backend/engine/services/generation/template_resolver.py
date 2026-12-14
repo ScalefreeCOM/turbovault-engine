@@ -223,6 +223,42 @@ def yaml_json(value: object) -> Markup:
     return Markup(dumped)
 
 
+class _BlockDumper(yaml.SafeDumper):
+    """YAML block style; text of several lines as a literal block (``|``)."""
+
+
+def _represent_text(dumper: yaml.SafeDumper, text: str) -> yaml.ScalarNode:
+    style = "|" if "\n" in text else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", text, style=style)
+
+
+_BlockDumper.add_representer(str, _represent_text)
+
+
+def yaml_block(value: object, indent: int = 0) -> Markup:
+    """A JSON value (a mapping or a list) as block YAML, each line indented
+    by *indent* spaces, without a trailing line break.
+
+    Used for properties stored as the dbt project writes them (a dbt source's
+    ``freshness``, ``meta``, ``config``, its tests): keys keep their order,
+    text of several lines (a ``loaded_at_query``) is a literal block.
+    """
+    dumped = yaml.dump(
+        value,
+        Dumper=_BlockDumper,
+        sort_keys=False,
+        default_flow_style=False,
+        allow_unicode=True,
+        width=1_000_000,
+    ).rstrip("\n")
+    if dumped.endswith("\n..."):  # a plain scalar's document end
+        dumped = dumped[: -len("\n...")]
+    pad = " " * indent
+    return Markup(
+        "\n".join(pad + line if line else line for line in dumped.split("\n"))
+    )
+
+
 def jinja_string(value: object) -> Markup:
     """``value`` as a single-quoted string literal in dbt Jinja, e.g. ``'snap'``.
 
@@ -294,6 +330,7 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     environment.filters["quoted_list"] = quoted_list
     environment.filters["config_literal"] = config_literal
     environment.filters["yaml_json"] = yaml_json
+    environment.filters["yaml_block"] = yaml_block
     environment.filters["jinja_string"] = jinja_string
     environment.filters["technical_name"] = technical_name
     environment.filters["needs_identifier_quoting"] = needs_identifier_quoting

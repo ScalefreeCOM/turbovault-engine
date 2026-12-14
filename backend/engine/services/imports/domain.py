@@ -93,6 +93,8 @@ class DSourceColumn:
     # Whether the column is listed in the stage's missing_columns. None when
     # the format has no place for it: the column keeps its flag.
     is_missing: bool | None = None
+    # The column's dbt tests in its sources file; None keeps what it has
+    data_tests: list[Any] | None = None
 
 
 @dataclass(slots=True)
@@ -135,6 +137,11 @@ class DSourceTable:
     # keeps what the table has; an empty list / string empties it.
     multi_active_key: list[str] | None = None
     multi_active_main_hashkey: str | None = None
+    # The dbt source table: its warehouse table (dbt's identifier) and its
+    # further properties. None keeps what the table has; "" / {} empties.
+    warehouse_identifier: str | None = None
+    dbt_properties: dict[str, Any] | None = None
+    data_tests: list[Any] | None = None
     # Hash columns kept for dbt models outside TurboVault (datavault4dbt's
     # hashed_columns format). None keeps what the table has; {} empties it.
     kept_hashed_columns: dict[str, Any] | None = None
@@ -160,6 +167,11 @@ class DSourceSystem:
     include_source_columns: Any = None
     enable_ghost_records: Any = None
     delivery_method: Any = None
+    # The dbt source: its name as written, its sources file and its further
+    # properties. None keeps what the system has; "" / {} empties.
+    dbt_source_name: str | None = None
+    sources_file: str | None = None
+    dbt_properties: dict[str, Any] | None = None
     tables: dict[str, DSourceTable] = field(default_factory=dict)
 
 

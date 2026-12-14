@@ -9,8 +9,9 @@
 [# A pre-stage is a dbt model: a string source_model is read with ref() #]
 source_model: [[ prestage_model | yaml_single_quote ]]
 [% else %]
+[# The dbt source as the project's sources declare it #]
 source_model:
-    [[ source_system | technical_name ]]: [[ source_table | yaml_scalar ]]
+    [[ dbt_source_name or (source_system | technical_name) ]]: [[ source_table | yaml_scalar ]]
 [% endif %]
 ldts: [[ load_date | yaml_quote ]]
 rsrc: [[ record_source | yaml_quote ]]
@@ -80,7 +81,7 @@ prejoined_columns:
       [% if prejoin.target_model %]
       ref_model: [[ prejoin.target_model | yaml_single_quote ]]
       [% else %]
-      src_name: '[[ (prejoin.target_source_system or source_system) | technical_name ]]'
+      src_name: '[[ prejoin.target_dbt_source_name or ((prejoin.target_source_system or source_system) | technical_name) ]]'
       src_table: [[ prejoin.target_table | yaml_single_quote ]]
       [% endif %]
       this_column_name:

@@ -79,6 +79,7 @@ Pre-generation validation catches common errors before generating files:
 | Satellite | Must have stage assigned | SAT_002 |
 | Stage | Must have source_table | STG_001 |
 | Source | Must have schema_name | SRC_001 |
+| Source | `sources_file` is a `.yml` file inside the dbt project | SRC_003 |
 
 ### Warnings (logged but don't block)
 | Entity | Rule | Code |

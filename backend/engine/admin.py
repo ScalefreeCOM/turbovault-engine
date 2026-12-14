@@ -299,6 +299,17 @@ class SourceTableAdmin(GeneratedModelsMixin, ProjectFieldsMixin, admin.ModelAdmi
                 "classes": ["collapse"],
             },
         ),
+        (
+            "dbt source",
+            {
+                "fields": ["identifier", "dbt_properties", "data_tests"],
+                "classes": ["collapse"],
+                "description": (
+                    "The table as the dbt project's sources file declares it; "
+                    "written back into it."
+                ),
+            },
+        ),
     ]
 
 

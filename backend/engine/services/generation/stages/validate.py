@@ -39,6 +39,7 @@ from engine.services.generation.validators import (
 _LEGACY_CODE_MAP: dict[str, str] = {
     "SRC_001": "validate.source.no_schema",
     "SRC_002": "validate.source.no_tables",
+    "SRC_003": "validate.source.sources_file_invalid",
     "STG_001": "validate.stage.no_source_table",
     "STG_002": "validate.stage.no_keys",
     "STG_003": "validate.stage.derived_column_no_datatype",

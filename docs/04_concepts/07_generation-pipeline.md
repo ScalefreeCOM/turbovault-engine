@@ -387,6 +387,16 @@ tests) unless the project turns its kind off (`output.model_yaml`, e.g.
 `{satellite_v1: false}`; the kinds are those of model outputs, without
 `prestage`) or the model's own setting does (`ModelOutput.generate_yaml`,
 which wins). A model without its YAML gets no "YAML file is missing" warning.
+An imported dbt project's models that the project describes in its own YAML
+files have theirs off (spec D46).
+
+**Sources files.** One file per source system, `source__<name>.yml` in the
+sources folder, unless the system names the file its dbt project declares it
+in (`sources_file`, shared by the systems naming it). A source is named as the
+dbt project names it (`dbt_source_name`), else lowercase; its tables' stored
+`identifier`, dbt properties and tests are written as they are. A table gets
+no invented description and `columns:` only with columns; `output.source_columns:
+described` lists only the columns with a description or a test (spec D48).
 
 **Source models of a Hub.** A source's `bk_columns` (a Reference Hub's
 `ref_keys`) are written only where its stage names the keys differently from

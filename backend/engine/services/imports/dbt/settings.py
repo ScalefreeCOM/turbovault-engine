@@ -27,6 +27,7 @@ from engine.services.generation.project_yml import (
     settings_key,
     tag_list,
 )
+from engine.services.imports.dbt.config_call import config_expressions
 
 # Settings with a field of their own on a model output.
 FIELD_KEYS = {
@@ -48,6 +49,11 @@ def model_settings(node: Mapping[str, Any]) -> Settings:
         for name, value in raw.items()
         if settings_key(name) not in ("tags", *IGNORED_SETTINGS)
     }
+    # What its config() call computes: dbt records it as text (spec D47).
+    # Settings with a field of their own hold plain values.
+    for key, value in config_expressions(node.get("raw_code")).items():
+        if key not in ("tags", *FIELD_KEYS, *IGNORED_SETTINGS):
+            values[key] = value
     config = node.get("config") or {}
     tags = tag_list(config.get("tags", raw.get("tags", node.get("tags"))))
     return Settings(values=values, tags=tags)

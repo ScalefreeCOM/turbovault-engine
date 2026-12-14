@@ -92,6 +92,9 @@ dbt source per system.
 | include_source_columns | boolean |       | Stage option of the system's tables that set none (see [Stage options](#stage-options)). Empty: the project's. |
 | enable_ghost_records | boolean |         | Stage option of the system's tables that set none. Empty: the project's. |
 | delivery_method  | string     |          | `single_batch` or `multi_batch`, for the system's tables that set none (see [Delivery method](#delivery-method)). Empty: the project's. |
+| dbt_source_name  | string     |          | The dbt source's name where the dbt project spells it otherwise than the lowercase name TurboVault derives (`Webshop` for the system `Webshop`). Written as the source's `name:`, the stages' `source_model` and prejoins' `src_name`. Set by the dbt import (spec D48). |
+| sources_file     | string     |          | The file the dbt source is written into, relative to the dbt project (`models/sources/webshop.yml`). Systems naming the same file share it. Empty: TurboVault's sources folder and `source__<name>.yml`. |
+| dbt_properties   | object     |          | Further properties of the dbt source (freshness, loader, meta, `config:`, ...), written into its entry as stored. Set by the dbt import. |
 | created_at       | datetime   | ✓       | Timestamp when the record was created.        |
 | updated_at       | datetime   | ✓       | Timestamp when the record was last updated.   |
 
@@ -127,7 +130,10 @@ prepares data for its stage (see [Pre-stages](#35-pre-stages)).
 | multi_active_key             | list[string] |        | The table is multi-active: the columns that tell a key's rows apart (datavault4dbt `multi_active_config.multi_active_key`). Empty: taken from the table's multi-active satellite. See [Multi-active tables](#multi-active-tables). |
 | multi_active_main_hashkey    | string     |          | The hash key the multi-active rows belong to (`main_hashkey_column`). Empty: the multi-active satellite's parent hash key. |
 | kept_hashed_columns          | object     |          | Hash columns the stage computes for dbt models outside TurboVault, in datavault4dbt's `hashed_columns` format. Set by the dbt import (spec D41); written into the stage after the entities' hash columns, unless an entity computes a column of that name. |
-| description                  | string     |          | Optional description; written to `sources.yml` and the stage's model YAML. |
+| identifier                   | string     |          | The warehouse table dbt reads for it, where its name differs (dbt's `identifier`). |
+| dbt_properties               | object     |          | Further properties of the dbt source table (freshness, `loaded_at_query`, meta, tags, `config:`, ...), written into its `sources.yml` entry as stored. Set by the dbt import (spec D48). |
+| data_tests                   | list       |          | The table's tests in `sources.yml`, entries as dbt's `data_tests` lists them. |
+| description                  | string     |          | Optional description; written to `sources.yml` (none without one) and the stage's model YAML. |
 | created_at                   | datetime   | ✓       | Timestamp when the record was created.                              |
 | updated_at                   | datetime   | ✓       | Timestamp when the record was last updated.                         |
 
@@ -199,6 +205,7 @@ Represents a single column in a source table.
 | source_column_datatype      | string     | ✓       | Logical or physical data type of the column. |
 | description                 | string     |          | Optional description. Raw Vault columns loaded from this column inherit it unless they set their own (see [Descriptions](#descriptions)). |
 | is_missing                  | boolean    | ✓        | The source no longer has the column (default `false`). The stage adds it with NULL values of its data type (datavault4dbt `missing_columns`), so mappings, hash diffs and payloads keep working; `sources.yml` leaves it out. |
+| data_tests                  | list       |          | The column's tests in `sources.yml`, entries as dbt lists them. With the setting `source_columns: described`, `sources.yml` lists only the columns with a description or a test. |
 | created_at                  | datetime   | ✓       | Timestamp when the record was created.       |
 | updated_at                  | datetime   | ✓       | Timestamp when the record was last updated.  |
 

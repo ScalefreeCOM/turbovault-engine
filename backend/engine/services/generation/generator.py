@@ -16,11 +16,20 @@ from typing import TYPE_CHECKING, Any
 
 from engine.models.model_output import folder_error, normalize_folder
 from engine.services.config_schema import MODEL_MATERIALIZATION_DEFAULTS
-from engine.services.export.model_outputs import entity_base_name, satellite_pattern
+from engine.services.export.model_outputs import (
+    dbt_source_name,
+    entity_base_name,
+    satellite_pattern,
+)
 
 from . import project_yml
 from .file_writer import write_sql_file, write_yaml_file
-from .folder_config import GenerationConfig, get_model_filename, main_source_system
+from .folder_config import (
+    GenerationConfig,
+    get_model_filename,
+    main_source_system,
+    relative_yaml_path,
+)
 from .model_config import LayerDefaults, ModelConfig
 from .profiles_yml import LiteralSecretError, render_profiles_yml
 from .report import GenerationReport
@@ -121,6 +130,32 @@ def _in_folder_of(
     if output is None or output.folder or other is None or not other.folder:
         return output
     return output.model_copy(update={"folder": other.folder})
+
+
+# What the sources template writes itself; stored dbt properties can't
+# replace it (spec D48)
+_MANAGED_SOURCE_KEYS = frozenset(
+    {"name", "description", "database", "schema", "tables"}
+)
+_MANAGED_TABLE_KEYS = frozenset(
+    {"name", "identifier", "description", "columns", "data_tests", "tests"}
+)
+
+
+def _unmanaged(properties: dict[str, Any], managed: frozenset[str]) -> dict[str, Any]:
+    """A dbt source's (or table's) stored properties, without the ones the
+    template writes from TurboVault's own fields."""
+    return {key: value for key, value in properties.items() if key not in managed}
+
+
+def _declared_source_name(stage: Any) -> list[str]:
+    """The dbt source name a stage's source_model must name, where the dbt
+    project declares it otherwise than TurboVault's lowercase name."""
+    if stage.prestage_model or not stage.dbt_source_name:
+        return []
+    if stage.dbt_source_name == dbt_source_name(stage.source_system):
+        return []
+    return [stage.dbt_source_name]
 
 
 def _first_by_name(items: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
@@ -993,39 +1028,81 @@ class DbtProjectGenerator:
             logger.debug("Generated profiles.yml")
 
     def _generate_sources(self, sources: list) -> None:
-        """Generate sources.yml with all source systems."""
+        """Generate the sources files: one per source system, or the file the
+        dbt project declares it in (``sources_file``), shared by the systems
+        naming it (spec D48)."""
         if not sources:
             logger.debug("No sources to generate")
             return
 
         template = self.template_resolver.get_project_template("sources.yml")
 
+        files: dict[str, tuple[Path, list]] = {}
         for source in sources:
             # Pre-stages are dbt models, not sources: their stages ref() them.
             physical_tables = [t for t in source.tables if t.table_type != "prestage"]
             if source.tables and not physical_tables:
                 continue
-            source = source.model_copy(update={"tables": physical_tables})
-            source_name = self.folder_config._sanitize_name(source.name)
-            if template:
-                content = template.render(source=source)
-                path = self._checked_path(
-                    self.output_path
-                    / self.folder_config.folder("sources", source_system=source.name)
-                    / f"source__{source_name}.yml"
-                )
-                write_yaml_file(path, content)
-                self.report.add_file(path, "source", f"source__{source_name}", "yaml")
-                logger.debug(
-                    f"Generated 'source__{source_name}' with {len(source.tables)} tables"
-                )
-            else:
+            source = source.model_copy(
+                update={
+                    "tables": [self._source_table_entry(t) for t in physical_tables],
+                    "dbt_properties": _unmanaged(
+                        source.dbt_properties, _MANAGED_SOURCE_KEYS
+                    ),
+                }
+            )
+            relative = self._sources_file(source)
+            # One file per path, whatever its case
+            files.setdefault(relative.as_posix().casefold(), (relative, []))[1].append(
+                source
+            )
+
+        for relative, file_sources in files.values():
+            name = relative.stem
+            if not template:
                 self.report.add_warning(
                     entity_type="source",
-                    entity_name=f"source__{source_name}",
+                    entity_name=name,
                     message="Template not found, skipping",
                     code="TPL_001",
                 )
+                continue
+            content = template.render(sources=file_sources, source=file_sources[0])
+            path = self._checked_path(self.output_path / relative)
+            write_yaml_file(path, content)
+            self.report.add_file(path, "source", name, "yaml")
+            logger.debug(f"Generated '{name}' with {len(file_sources)} source(s)")
+
+    def _sources_file(self, source: Any) -> Path:
+        """Where a source system's dbt source is written: the file the dbt
+        project declares it in, else TurboVault's source__<name>.yml."""
+        # An invalid one is refused by the validation (SRC_003)
+        declared = relative_yaml_path(source.sources_file)
+        if declared is not None:
+            return declared
+        source_name = self.folder_config._sanitize_name(source.name)
+        return (
+            Path(self.folder_config.folder("sources", source_system=source.name))
+            / f"source__{source_name}.yml"
+        )
+
+    def _source_table_entry(self, table: Any) -> Any:
+        """A source table as its dbt source lists it: the columns the source
+        has (a missing one the stage adds), only the described ones with
+        ``source_columns: described``."""
+        described_only = self.config.source_columns == "described"
+        columns = [
+            column
+            for column in table.columns
+            if not column.is_missing
+            and (not described_only or column.description or column.data_tests)
+        ]
+        return table.model_copy(
+            update={
+                "columns": columns,
+                "dbt_properties": _unmanaged(table.dbt_properties, _MANAGED_TABLE_KEYS),
+            }
+        )
 
     def _report_prestages(self, project_export: ProjectExport) -> None:
         """Warn once per pre-stage that the dbt project must contain its model.
@@ -1125,8 +1202,12 @@ class DbtProjectGenerator:
                     context=_stage_context(stage),
                     model_config=model_config,
                     # A workspace's stage template from before they existed
-                    # leaves the kept hash columns out.
-                    references=[kept.name for kept in stage.kept_hashed_columns],
+                    # leaves the kept hash columns out, and lowercases the dbt
+                    # source's name.
+                    references=[
+                        *(kept.name for kept in stage.kept_hashed_columns),
+                        *_declared_source_name(stage),
+                    ],
                 )
                 if content is not None:
                     self._check_prestage_support(stage, content)

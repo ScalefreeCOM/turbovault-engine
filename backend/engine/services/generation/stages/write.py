@@ -345,8 +345,9 @@ def _colliding_paths(artifacts: list[GeneratedArtifact]) -> list[list[str]]:
 
 
 def _keep_project_sources(full: Path, content: str, output_path: Path) -> list[Issue]:
-    """Before TurboVault replaces a dbt project's own sources file, keep the
-    source tables it doesn't generate in a file next to it."""
+    """Before TurboVault replaces a dbt project's own YAML file, keep what it
+    doesn't generate (source tables, the file's other entries) in a file
+    next to it."""
     if full.suffix not in (".yml", ".yaml"):
         return []
     kept = kept_sources(full.read_text(encoding="utf-8", errors="replace"), content)
@@ -357,7 +358,7 @@ def _keep_project_sources(full: Path, content: str, output_path: Path) -> list[I
     ]
     target = next(path for path in candidates if not path.exists())
     target.write_text(
-        f"# Source tables of the dbt project that TurboVault doesn't generate,\n"
+        f"# What the dbt project declared that TurboVault doesn't generate,\n"
         f"# kept when it replaced {full.name}. The project's own file.\n"
         + yaml.safe_dump(
             kept, sort_keys=False, default_flow_style=False, allow_unicode=True
@@ -365,10 +366,15 @@ def _keep_project_sources(full: Path, content: str, output_path: Path) -> list[I
         encoding="utf-8",
         newline="\n",
     )
-    tables = [
+    names = [
         f"{source['name']}.{table.get('name')}"
-        for source in kept["sources"]
+        for source in kept.get("sources", [])
         for table in source["tables"]
+    ] + [
+        f"{key}: {entry.get('name') if isinstance(entry, dict) else entry}"
+        for key, entries in kept.items()
+        if key not in ("version", "sources")
+        for entry in entries
     ]
     return [
         make_issue(
@@ -377,10 +383,10 @@ def _keep_project_sources(full: Path, content: str, output_path: Path) -> list[I
             stage="write",
             message=(
                 f"{full.relative_to(output_path).as_posix()} was the dbt project's: "
-                "the source tables TurboVault doesn't generate ("
-                + ", ".join(tables[:5])
-                + (", ..." if len(tables) > 5 else "")
-                + f") are kept in {target.relative_to(output_path).as_posix()}"
+                "what TurboVault doesn't generate ("
+                + ", ".join(names[:5])
+                + (", ..." if len(names) > 5 else "")
+                + f") is kept in {target.relative_to(output_path).as_posix()}"
             ),
             location=_files_at(
                 full.relative_to(output_path).as_posix(),

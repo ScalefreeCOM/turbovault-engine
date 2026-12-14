@@ -223,6 +223,19 @@ class TestEntityModelFiles:
         stage = next(a for a in artifacts if a.entity_type == "stage")
         assert stage.path == "models/stg/crm/stg__crm__customer.py"
 
+    def test_stage_reads_the_warehouse_table_its_source_names(self):
+        """A source table whose dbt source reads another warehouse table
+        (identifier, spec D48): SQLMesh reads that table."""
+        from engine.services.generation.renderers.sqlmesh_renderer import render_sqlmesh
+
+        export = _export_with_stage()
+        export.stages[0].source_identifier = "customer_v2"
+
+        artifacts, _ = render_sqlmesh(export, _runtime_config(), _options())
+
+        stage = next(a for a in artifacts if a.entity_type == "stage")
+        assert "source_table='customer_v2'" in stage.content
+
     def test_stage_model_imports_stage_model(self):
         from engine.services.generation.renderers.sqlmesh_renderer import render_sqlmesh
 

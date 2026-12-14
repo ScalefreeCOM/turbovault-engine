@@ -252,6 +252,14 @@ class SourceColumnDef(BaseModel):
             "values (missing_columns), and the dbt source leaves it out"
         ),
     )
+    data_tests: list[Any] = Field(
+        default_factory=list,
+        description=(
+            "The column's data tests in the dbt source, as dbt's data_tests "
+            "lists them (a test name, or a mapping of a test name to its "
+            "arguments)"
+        ),
+    )
 
 
 class SourceDerivedColumnDef(BaseModel):
@@ -308,6 +316,28 @@ class SourceTableDef(BaseModel):
         ),
     )
     alias: str | None = None
+    identifier: str | None = Field(
+        default=None,
+        description=(
+            "The table's name in the warehouse, when it differs from "
+            "table_name (the dbt source table's identifier)"
+        ),
+    )
+    dbt_properties: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Further properties of the dbt source table, written into its "
+            "sources.yml entry as they are (freshness, loaded_at_field, meta, "
+            "tags, config, ...)"
+        ),
+    )
+    data_tests: list[Any] = Field(
+        default_factory=list,
+        description=(
+            "The table's data tests in the dbt source, as dbt's data_tests "
+            "lists them"
+        ),
+    )
     # As the table sets them; None inherits from the system and the project.
     record_source: str | None = None
     static_part_of_record_source: str | None = None
@@ -363,6 +393,28 @@ class SourceSystemDef(BaseModel):
     include_source_columns: bool | None = None
     enable_ghost_records: bool | None = None
     delivery_method: Literal["single_batch", "multi_batch"] | None = None
+    dbt_source_name: str | None = Field(
+        default=None,
+        description=(
+            "The dbt source's name, when it isn't the system's technical name "
+            "(the lowercased name); stages read source('<this>', ...)"
+        ),
+    )
+    sources_file: str | None = Field(
+        default=None,
+        description=(
+            "The YAML file the dbt source is declared in, relative to the dbt "
+            "project. Systems naming the same file share it. Empty: a file "
+            "of its own"
+        ),
+    )
+    dbt_properties: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Further properties of the dbt source, written into its "
+            "sources.yml entry as they are (freshness, loader, meta, ...)"
+        ),
+    )
     tables: list[SourceTableDef] = Field(default_factory=list)
 
 
@@ -556,6 +608,13 @@ class PrejoinDefinitionExport(BaseModel):
             "Source system of the target table. Omit (or null) when the target "
             "lives in the same source system as the stage; importers fall back "
             "to the stage's own source system in that case."
+        ),
+    )
+    target_dbt_source_name: str | None = Field(
+        default=None,
+        description=(
+            "The name the stage's prejoin gives the target table's dbt source "
+            "(src_name). Generated output only; not read on import"
         ),
     )
     target_model: str | None = Field(
@@ -887,6 +946,21 @@ class StageDefinition(BaseModel):
     source_table: str
     source_schema: str
     source_system: str
+    dbt_source_name: str | None = Field(
+        default=None,
+        description=(
+            "The name the stage's source_model gives the dbt source: the "
+            "source system's dbt_source_name, else its technical name"
+        ),
+    )
+    source_identifier: str | None = Field(
+        default=None,
+        description=(
+            "The warehouse table the stage reads, where it differs from "
+            "source_table (the dbt source table's identifier). dbt resolves "
+            "it from sources.yml; SQLMesh reads it directly"
+        ),
+    )
     prestage_model: str | None = Field(
         default=None,
         description=(

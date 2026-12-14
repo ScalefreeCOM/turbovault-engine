@@ -15,6 +15,7 @@ from engine.services.export.model_outputs import (  # noqa: F401 (re-exported)
     V1_SATELLITE_TYPES,
     ModelOutputs,
     dbt_source_name,
+    source_name_in_dbt,
 )
 from engine.services.export.models import (
     ColumnDescriptionDef,
@@ -287,6 +288,7 @@ class ModelBuilder:
                         datatype=col.source_column_datatype,
                         description=col.description or None,
                         is_missing=col.is_missing,
+                        data_tests=list(col.data_tests or []),
                     )
                     for col in table.columns.all()
                 ]
@@ -319,6 +321,9 @@ class ModelBuilder:
                             )
                         ],
                         alias=table.alias,
+                        identifier=table.identifier or None,
+                        dbt_properties=dict(table.dbt_properties or {}),
+                        data_tests=list(table.data_tests or []),
                         record_source=table.record_source_value,
                         static_part_of_record_source=(
                             table.static_part_of_record_source
@@ -358,6 +363,9 @@ class ModelBuilder:
                     include_source_columns=source_system.include_source_columns,
                     enable_ghost_records=source_system.enable_ghost_records,
                     delivery_method=source_system.delivery_method or None,
+                    dbt_source_name=source_system.dbt_source_name or None,
+                    sources_file=source_system.sources_file or None,
+                    dbt_properties=dict(source_system.dbt_properties or {}),
                     tables=tables,
                 )
             )
@@ -659,6 +667,8 @@ class ModelBuilder:
                     source_table=table.physical_table_name,
                     source_schema=table.source_system.schema_name,
                     source_system=table.source_system.name,
+                    dbt_source_name=source_name_in_dbt(table.source_system),
+                    source_identifier=table.identifier or None,
                     prestage_model=(
                         self.outputs.prestage_name(table) if table.is_prestage else None
                     ),
@@ -1163,6 +1173,7 @@ class ModelBuilder:
                 PrejoinDefinitionExport(
                     target_table=target.physical_table_name,
                     target_source_system=target.source_system.name,
+                    target_dbt_source_name=source_name_in_dbt(target.source_system),
                     target_model=(
                         self.outputs.prestage_name(target)
                         if target.is_prestage
