@@ -12,13 +12,13 @@ section is completed when the Engine change lands).
 
 | # | Change | Status | Studio work |
 |---|--------|--------|-------------|
-| 1 | [Stage hashes as the entities define them; multi-active tables; kept hash columns](#1-stage-hashes-as-the-entities-define-them-multi-active-tables-kept-hash-columns) | In review | Fields on source tables, Satellite columns and reference table assignments (migration 0034); stage template refreshed (0035); copy for six import and two validation codes |
+| 1 | [Stage hashes as the entities define them; multi-active tables; kept hash columns](#1-stage-hashes-as-the-entities-define-them-multi-active-tables-kept-hash-columns) | In review (PR #262) | Fields on source tables, Satellite columns and reference table assignments (migration 0034); stage template refreshed (0035); copy for six import and two validation codes |
 
 ---
 
 ## 1. Stage hashes as the entities define them; multi-active tables; kept hash columns
 
-**Status:** In review (branch `feat/dbt-import-stage-fidelity`). Background: spec D38–D45 in
+**Status:** In review (PR #262). Background: spec D38–D45 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 ### Data model (migration `0034_stage_fidelity`)
