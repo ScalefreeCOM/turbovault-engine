@@ -487,7 +487,8 @@ The keys are the `GeneratedTest` literal in `engine/services/config_schema.py`.
     - the record source column is new;
     - the load end date is `ledts` (was `load_end_date`), or the view's `ledts_alias`;
     - the is-current flag is `IS_CURRENT` (was `is_current`), and it's left out with `v1_add_is_current_flag` off;
-    - the payload is left out with `v1_include_payload` off;
+    - the payload is left out with `v1_include_payload` off (standard and effectivity Satellites; multi-active and
+      reference v1 views always have it, as their SQL does);
     - the default description says "(with load end dates)" instead of "(with load_end_date)".
   - **PIT:**
     - per satellite model it reads, `hk_<model>` and `ldts_<model>` (was `<satellite>_ldts` and `<satellite>_ledts`);

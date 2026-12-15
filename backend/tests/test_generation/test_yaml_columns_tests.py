@@ -285,6 +285,26 @@ def test_a_reference_hubs_key_is_unique_only_where_it_is_the_one_key(keys, uniqu
     assert "not_null" in _tests(hub, "CODE")
 
 
+@pytest.mark.parametrize(
+    "satellite_type, listed",
+    [("standard", False), ("multi_active", True), ("reference", True)],
+)
+def test_only_sat_v1_leaves_the_payload_out(satellite_type, listed):
+    # ma_sat_v1 and ref_sat_v1 take no include_payload: they always write it
+    (view,) = _render(
+        "satellite_v1",
+        v1_name="customer_s_v1",
+        satellite_type=satellite_type,
+        parent_entity="customer_h",
+        parent_hashkey="hk_customer_h",
+        hashdiff_name="hd_customer_s",
+        columns=[{"source_column": "NAME"}],
+        v1_include_payload=False,
+    )["models"]
+
+    assert ("NAME" in [column["name"] for column in view["columns"]]) is listed
+
+
 # -- Migration 0041 ----------------------------------------------------------------
 
 

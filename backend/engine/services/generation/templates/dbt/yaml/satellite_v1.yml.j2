@@ -1,6 +1,7 @@
 [# Satellite V1 (Load End Date View) YAML Schema Template #]
 [# v1_name: the view's model name, as its SQL file is named #]
-[# Its columns as datavault4dbt's sat_v1 writes them: the payload only with v1_include_payload, #]
+[# Its columns as datavault4dbt's sat_v1 writes them: the payload unless v1_include_payload is off (only sat_v1 has it; #]
+[# ma_sat_v1 and ref_sat_v1 always write it), #]
 [# the load end date as v1_ledts_alias (else the variable) names it, the is-current flag only with v1_add_is_current_flag #]
 [# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
 [# default_descriptions: describe what has no stored description #]
@@ -31,7 +32,7 @@ models:
 [% if default_descriptions %]
         description: "Hash diff for change detection"
 [% endif %]
-[% if v1_include_payload is not false %]
+[% if v1_include_payload is not false or satellite_type in ('multi_active', 'reference') %]
 [% for column in columns %]
       - name: [[ (column.target_column_name if column.target_column_name else column.source_column) | yaml_scalar ]]
 [% if column.description or column.source_description or default_descriptions %]

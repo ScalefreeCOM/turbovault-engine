@@ -148,6 +148,7 @@ BUNDLED_HASHES: dict[tuple[str, str, str], frozenset[str]] = {
     ("dbt", "satellite_v1", "yaml"): frozenset(
         {
             "16375ae9d426fd745a81669949828cdcc5c09d987948a9dc133acce9baef7329",
+            "4ecfdccfb62902ddaa2f8aef01194f191c05652c02ff2e4e757c0d3c702f9f2a",
             "4524aaef9f04afdd37eb8696b699893e3f1bcfc88b11d3f9da2dd34ba11c01be",
             "8e67764cd5a9b985f69bfd3e80c5a8d47ecc3eb9758bb4045ea5f5c2f9a9bbf9",
             "a1cf45aab83de653082c6c4c36f48382666e6f89ad79d59c5af3f4ece86ebabe",
