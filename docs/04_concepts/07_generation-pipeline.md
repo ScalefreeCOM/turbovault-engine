@@ -57,7 +57,7 @@ renderer, and writer specialise per type.
 
 | `output_type` | Plan emits | Renderer | Writer behaviour |
 |---------------|------------|----------|------------------|
-| `dbt` | One SQL + one YAML file per entity, plus `dbt_project.yml`, `packages.yml`, `sources.yml`. Standard / multi-active satellites also get a `_v1` view when enabled. A [pre-stage](01_domain-model.md#35-pre-stages) gets no file: its model belongs to the dbt project, and its stage reads it with `ref()`. A warning per pre-stage (`render.prestage.maintained_in_dbt`) says to generate into the dbt project that contains the model. | `DbtProjectGenerator` (via a temp directory the writer then relocates). | Writes the tree under `output_path/`; optionally creates a sibling `.zip`. |
+| `dbt` | One SQL + one YAML file per entity, plus `dbt_project.yml`, `packages.yml`, `sources.yml`. Standard / multi-active satellites also get a `_v1` view when enabled. A [pre-stage](01_domain-model.md#35-pre-stages) gets no file: its model belongs to the dbt project, and its stage reads it with `ref()`. A warning per pre-stage (`render.prestage.maintained_in_dbt`) says to generate into the dbt project that contains the model. The same holds for a snapshot control's v0 model maintained in the dbt project (`v0_maintained_in_dbt`): only its logic model is generated (`render.snapshot_control.v0_maintained_in_dbt`). | `DbtProjectGenerator` (via a temp directory the writer then relocates). | Writes the tree under `output_path/`; optionally creates a sibling `.zip`. |
 | `sqlmesh` | One Python file per entity (stage, hub, link, satellite), plus `config.yaml`, `config.json`, `requirements.txt`, `README.md`, and `models/__init__.py`. Standard / multi-active satellites also get a `_v1` view when enabled. Unsupported entity types (PITs, reference tables, non-historized links, multi-active / effectivity / non-historized / reference satellites) are skipped with a `warning` issue rather than failing the run. **Prejoins** aren't supported yet either: hash keys, hash diffs and derived columns that read prejoined columns are left out of the stage, and the hubs, links and satellites that use them are skipped with a warning. Nor are **pre-stages** (models of the dbt project, which SQLMesh can't read): each gets a `render.sqlmesh.unsupported.prestage` warning, and the stages reading them and the hubs, links and satellites loaded from those stages are skipped (`render.sqlmesh.prestage_dependent_skipped`). Settings only the dbt output applies (datavault4dbt parameters such as the high-water mark or the stage options, role-playing hash keys, additional columns; listed in `engine.services.generation.frameworks`) are named per model in a `render.sqlmesh.settings_ignored` warning, and the model is rendered without them. | `render_sqlmesh()` — a pure function that builds artifacts in memory without touching the filesystem. | Writes the tree under `output_path/` (shares the dbt writer path). |
 | `json` | One artifact, regardless of project size. | `JSONExporter`. | Writes a single `.json` file at `output_path`. |
 | `dbml` | One artifact, regardless of project size. | `DBMLExporter`. | Writes a single `.dbml` file at `output_path`. |
@@ -426,6 +426,22 @@ D49). A payload column named like a reserved word without one is warned
 about (`validate.satellite.payload_reserved_word`). A source column without a known type
 (a dbt project imported without its catalog) gets no `data_type` in the
 sources file.
+
+**PITs.** A PIT lists its satellites' v0 models, or their v1 views with
+`reads_satellite_v1` (a satellite without a v1 view keeps its v0 model).
+TurboVault's PIT template writes datavault4dbt's `clean_up_pit` post-hook;
+a PIT whose stored `config` has `post_hook: []` (imported from a dbt
+project whose PIT has none) is generated without it (spec D52).
+
+**Files a dbt project already has.** Generating into an existing dbt project
+replaces its model files with TurboVault's. With `output.keep_unchanged_files`
+a model file is kept where it builds what TurboVault generates in another
+format: one call of the same datavault4dbt macro with the same parameters
+(`yaml_metadata` resolved, the macro's defaults applied, the notations
+datavault4dbt accepts for one value unified), the same `config()` arguments,
+and no SQL of its own besides comments. The write stage renders both files
+the way the dbt import does; a kept file is recorded with its checksum and
+counted in `write.files_kept_unchanged` (spec D53).
 
 > **Workspace copies of the templates.** A workspace copies the bundled
 > templates into its database once, and those copies win. Migrations `0020`,

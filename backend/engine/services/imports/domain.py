@@ -392,6 +392,8 @@ class DSnapshotControl:
     sdts_alias: Any = None
     outputs: dict[str, DModelOutput] | None = None
     logic_rules: list[DSnapshotControlLogic] = field(default_factory=list)
+    # The v0 model is the dbt project's (spec D52). None keeps what it has.
+    v0_maintained_in_dbt: bool | None = None
 
 
 @dataclass(slots=True)
@@ -429,6 +431,8 @@ class DPIT:
     # None keeps what the PIT has; CLEAR empties it (datavault4dbt's default).
     use_snapshot_optimization: Any = None
     include_business_objects_before_appearance: bool | None = None
+    # sat_names lists the satellites' v1 views (spec D52). None keeps it.
+    reads_satellite_v1: bool | None = None
     outputs: dict[str, DModelOutput] | None = None
 
 

@@ -253,6 +253,14 @@ class DbtArtifacts:
             if macro.get("package_name") == self.project_name and macro.get("name")
         }
 
+    def project_macro_files(self) -> dict[str, str]:
+        """The root project's macros: name -> the file defining it."""
+        return {
+            macro["name"]: str(macro.get("original_file_path") or "")
+            for macro in (self.manifest.get("macros") or {}).values()
+            if macro.get("package_name") == self.project_name and macro.get("name")
+        }
+
     def node(self, unique_id: str) -> dict[str, Any] | None:
         return self.nodes.get(unique_id) or self.sources.get(unique_id)
 

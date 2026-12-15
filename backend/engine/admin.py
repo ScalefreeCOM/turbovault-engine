@@ -584,8 +584,12 @@ class SnapshotControlTableAdmin(
                     "snapshot_end_date",
                     "daily_snapshot_time",
                     "sdts_alias",
+                    "v0_maintained_in_dbt",
                 ],
-                "description": "Without an end date the snapshots run up to today.",
+                "description": (
+                    "Without an end date the snapshots run up to today. With the "
+                    "v0 model maintained in dbt, TurboVault generates only v1."
+                ),
             },
         ),
         (
@@ -1236,7 +1240,7 @@ class PITAdmin(GeneratedModelsMixin, ProjectFieldsMixin, admin.ModelAdmin):
         (
             "Satellites",
             {
-                "fields": ["satellites"],
+                "fields": ["satellites", "reads_satellite_v1"],
                 "description": "Satellites to include in this PIT structure",
             },
         ),

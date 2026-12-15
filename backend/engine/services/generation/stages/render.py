@@ -311,12 +311,14 @@ _LEGACY_ERROR_CODE_MAP: dict[str, str] = {
 }
 
 # Legacy warning codes surfaced as warnings: YML_001 ("SQL but no YAML"),
-# TPL_003 (a stage template that predates pre-stages) and PST_001 (a pre-stage
-# the dbt project must contain).
+# TPL_003 (a stage template that predates pre-stages), PST_001 (a pre-stage
+# the dbt project must contain) and PST_002 (a snapshot control's v0 model it
+# must contain).
 _LEGACY_WARNING_CODE_MAP: dict[str, str] = {
     "YML_001": Code.RENDER_TEMPLATE_NOT_FOUND,
     "TPL_003": Code.RENDER_TEMPLATE_OUTDATED,
     "PST_001": Code.RENDER_PRESTAGE_MAINTAINED_IN_DBT,
+    "PST_002": Code.RENDER_SNAPSHOT_V0_MAINTAINED_IN_DBT,
     "PRJ_002": Code.RENDER_PROJECT_NEEDS_PACKAGE,
     "PRJ_003": Code.RENDER_PROJECT_NEEDS_VARS,
 }

@@ -106,6 +106,16 @@ def stored_settings(
         if key == "materialized":
             # Nothing set is dbt's default
             target, default = target or "view", default or "view"
+        elif (
+            target is None
+            and key not in FIELD_KEYS
+            and template_defaults.get(key) is not None
+        ):
+            # A setting the template writes and the model doesn't have (a
+            # PIT's clean-up hook): stored as an empty list, which generation
+            # leaves out (spec D52)
+            extra[key] = []
+            continue
         if target is None or _same(target, default):
             continue
         if key in FIELD_KEYS:

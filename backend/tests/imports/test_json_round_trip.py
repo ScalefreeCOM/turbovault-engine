@@ -222,6 +222,7 @@ def _build(name: str) -> Project:
         snapshot_start_date=date(2020, 1, 1),
         daily_snapshot_time=time(7, 30),
         sdts_alias="snapshot_ts",
+        v0_maintained_in_dbt=True,
     )
     is_active = SnapshotControlLogic.objects.create(
         snapshot_control_table=control,
@@ -253,6 +254,7 @@ def _build(name: str) -> Project:
         use_snapshot_optimization=True,
         custom_record_source="TURBOVAULT",
         include_business_objects_before_appearance=True,
+        reads_satellite_v1=True,
     )
     pit.satellites.set([customer_s])
     ModelOutput.objects.create(pit=pit, kind="pit", folder="models/business_vault/pits")
@@ -430,6 +432,7 @@ def _stored(project: Project) -> dict[str, Any]:
                 "snapshot_end_date",
                 "daily_snapshot_time",
                 "sdts_alias",
+                "v0_maintained_in_dbt",
             ),
             "logic": sorted(
                 (
@@ -449,6 +452,7 @@ def _stored(project: Project) -> dict[str, Any]:
                 "use_snapshot_optimization",
                 "custom_record_source",
                 "include_business_objects_before_appearance",
+                "reads_satellite_v1",
             ),
             "control": pit.snapshot_control_table.name,
             "logic": pit.snapshot_control_logic.snapshot_control_logic_column_name,

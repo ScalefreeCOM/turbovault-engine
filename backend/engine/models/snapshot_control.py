@@ -98,6 +98,16 @@ class SnapshotControlTable(models.Model):
         ),
     )
 
+    v0_maintained_in_dbt = models.BooleanField(
+        default=False,
+        help_text=(
+            "The control's v0 model (the snapshot dates) is maintained in the dbt "
+            "project, e.g. a calendar of its own: TurboVault doesn't generate it, "
+            "only the v1 model reading it. Start date, end date and daily time "
+            "are then unused"
+        ),
+    )
+
     created_at = models.DateTimeField(
         auto_now_add=True,
         help_text="Timestamp when the snapshot control table was created",

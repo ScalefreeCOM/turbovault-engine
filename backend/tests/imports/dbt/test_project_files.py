@@ -123,6 +123,41 @@ def test_a_kept_models_yaml_isnt_generated(tmp_path, project):
     assert "order_h" in yaml_files
 
 
+def _tagged(node: tuple[str, dict[str, Any]], tags: list[str], call: str = ""):
+    """The model with *tags* in effect (dbt records those of its folder,
+    YAML file and config() call alike); *call* its own config() call."""
+    unique_id, values = node
+    code = values["raw_code"]
+    if call:
+        code = f"{{{{ config({call}) }}}}\n{code}"
+    return unique_id, {
+        **values,
+        "raw_code": code,
+        "config": {"tags": tags},
+        "unrendered_config": {"tags": tags},
+    }
+
+
+def test_a_kept_yaml_files_tags_arent_stored(tmp_path):
+    """dbt adds up the tags of the YAML file and the config() call: the
+    kept YAML file gives its own."""
+    hub = _described(_tagged(CUSTOMER_H, ["Customers", "pii"]), SHARED_YAML)
+    satellite = _described(
+        _tagged(CUSTOMER_S_V0, ["Customers", "pii"], call="tags=['pii']"),
+        SHARED_YAML,
+    )
+
+    domain, _ = _parse(shop(tmp_path, hub, satellite))
+
+    assert domain.hubs["customer_h"].outputs["hub"].tags is None
+    assert domain.satellites["customer_s"].outputs["satellite_v0"].tags == ["pii"]
+
+    # Its YAML replaced by TurboVault's, the model keeps them all
+    domain, _ = _parse(shop(tmp_path, hub, satellite), keep_model_yaml=False)
+
+    assert domain.hubs["customer_h"].outputs["hub"].tags == ["Customers", "pii"]
+
+
 # ---------------------------------------------------------------------------
 # config() values that call a macro
 # ---------------------------------------------------------------------------

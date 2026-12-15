@@ -681,6 +681,7 @@ Stores global snapshot configuration.
 | snapshot_end_date         | date       |          | Last date of the snapshot range (datavault4dbt `end_date`; format `YYYY-MM-DD`). Empty (the default): the range runs up to the current date. |
 | daily_snapshot_time       | time       | ✓       | Daily snapshot time (default:`08:00:00`; format `hh:mm:ss`).                                       |
 | sdts_alias                | string     |          | Name of the snapshot date column. Empty: datavault4dbt's `sdts_alias` variable. |
+| v0_maintained_in_dbt      | boolean    | ✓       | The control's v0 model (the snapshot dates) is maintained in the dbt project, e.g. a calendar of its own (default: `false`). TurboVault generates only the logic model (v1), which reads it with `ref()`; start date, end date and daily time are then unused. The v0 model's name is the control's `snapshot_control_v0` output. |
 | created_at                | datetime   | ✓       | Timestamp when the record was created.                                                                 |
 | updated_at                | datetime   | ✓       | Timestamp when the record was last updated.                                                            |
 
@@ -792,6 +793,7 @@ Defines Point-in-Time structures over satellites for a tracked hub or link.
 | custom_record_source                       | string     |          | Optional custom record source value for the PIT, written as `custom_rsrc`.                       |
 | use_snapshot_optimization                  | boolean    |          | datavault4dbt `snapshot_optimization`, written only when set. Empty (the default): datavault4dbt's default (off). |
 | include_business_objects_before_appearance | boolean    | ✓       | If `true`, includes business keys before their first appearance in the PIT (default: `false`). |
+| reads_satellite_v1                         | boolean    | ✓       | If `true`, the PIT lists its satellites' v1 views (load end dates) instead of their v0 models; a satellite without a v1 view is listed by its v0 model (default: `false`). |
 | satellite_ids                              | list[id]   | ✓       | List of `satellite.satellite_id` entries included in the PIT structure.                          |
 | created_at                                 | datetime   | ✓       | Timestamp when the record was created.                                                             |
 | updated_at                                 | datetime   | ✓       | Timestamp when the record was last updated.                                                        |

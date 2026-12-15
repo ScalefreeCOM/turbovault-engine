@@ -309,6 +309,7 @@ dbt project generation and export configuration. All fields are optional — whe
 | `iris_output_dir` | string | No | `exports/iris/` | Override directory for IRiS exports |
 | `create_zip` | boolean | No | `false` | Whether to create a ZIP archive of the generated dbt or SQLMesh project |
 | `export_sources` | boolean | No | `true` | Include source system definitions in export |
+| `keep_unchanged_files` | boolean | No | `false` | Generating into a dbt project, keep a model file that builds what TurboVault generates in another format: one call of the same datavault4dbt macro with the same parameters (`yaml_metadata` resolved, the macro's defaults applied), the same `config()` arguments, and no SQL of its own. The report counts the kept files (`write.files_kept_unchanged`). Importing a dbt project suggests it |
 
 **Example:**
 

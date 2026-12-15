@@ -683,6 +683,17 @@ class OutputConfiguration(BaseModel):
         ),
     )
 
+    keep_unchanged_files: bool = Field(
+        False,
+        description=(
+            "Whether generating into a dbt project keeps a model file that "
+            "builds what TurboVault generates in another format: the same "
+            "datavault4dbt call (yaml_metadata resolved, the macro's defaults "
+            "applied) and config(), and no SQL of its own. Off: TurboVault's "
+            "file replaces it"
+        ),
+    )
+
     generate_dbml: bool = Field(
         False,
         description="Whether to generate DBML file alongside dbt project (for future use)",

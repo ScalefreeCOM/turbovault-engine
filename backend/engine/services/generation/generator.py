@@ -1164,6 +1164,33 @@ class DbtProjectGenerator:
                 code="PST_001",
             )
 
+    def _report_snapshot_v0(self, snap_ctrl: SnapshotControlDefinition) -> None:
+        """Warn that the dbt project must contain a control's v0 model.
+
+        Like a pre-stage: TurboVault doesn't generate it, and the v1 model
+        reads it with ``ref()``.
+        """
+        existing = self.config.existing_resources
+        if existing is not None and snap_ctrl.v0_name in existing:
+            return  # generated into the dbt project that has it
+        self.report.add_warning(
+            entity_type="snapshot_control",
+            entity_name=snap_ctrl.v0_name,
+            message=(
+                f"Snapshot control '{snap_ctrl.base_name}': its v0 model "
+                f"'{snap_ctrl.v0_name}' isn't generated: it is a model of your dbt "
+                f"project, and '{snap_ctrl.v1_name}' reads it with ref(). "
+                + (
+                    "The dbt project in the output folder has no model, seed or "
+                    "snapshot of that name: add it there."
+                    if existing is not None
+                    else "Generate into the dbt project that contains this model; "
+                    "anywhere else dbt won't find it."
+                )
+            ),
+            code="PST_002",
+        )
+
     def _check_prestage_support(self, stage: StageDefinition, content: str) -> None:
         """Warn when the stage template doesn't know pre-stages.
 
@@ -1963,8 +1990,11 @@ class DbtProjectGenerator:
                     "log_logic_mapping": logic.as_mapping,
                 }
 
-                # Generate v0 model (control table)
-                if v0_sql_template:
+                # Generate v0 model (control table), unless the dbt project
+                # maintains it (spec D52)
+                if snap_ctrl.v0_maintained_in_dbt:
+                    self._report_snapshot_v0(snap_ctrl)
+                elif v0_sql_template:
                     directory, model_config = self._placement(
                         snap_ctrl.v0_output, control_dir, "control"
                     )
