@@ -642,6 +642,7 @@ class SatelliteColumnInline(ProjectFieldsMixin, admin.TabularInline):
         "is_multi_active_key",
         "include_in_delta_detection",
         "hashdiff_sort_order",
+        "payload_quoting",
         "target_column_transformation",
         "target_column_datatype",
         "description",

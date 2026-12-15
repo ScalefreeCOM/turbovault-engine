@@ -14,12 +14,18 @@ models:
           - unique
           - not_null
 [% endif %]
+[# Each foreign hash key's tests: not_null, and a relationships test on its hub's hash key #]
 [% for fk in foreign_hashkeys %]
       - name: [[ fk | yaml_scalar ]]
         description: "Foreign key to hub"
 [% if generate_tests %]
         data_tests:
           - not_null
+[% for hub in hub_references if hub.hub_hashkey and (hub.hub_hashkey_alias_in_link or hub.hub_hashkey) == fk %]
+[% if loop.first %]
+[[ [relationships_test(hub.hub_name, hub.hub_hashkey, test_arguments)] | yaml_block(10) ]]
+[% endif %]
+[% endfor %]
 [% endif %]
 [% endfor %]
 [% for dck in dependent_child_keys %]

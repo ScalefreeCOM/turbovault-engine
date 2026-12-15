@@ -1506,6 +1506,7 @@ class ModelBuilder:
                         is_multi_active_key=col.is_multi_active_key,
                         include_in_delta_detection=col.include_in_delta_detection,
                         hashdiff_sort_order=col.hashdiff_sort_order,
+                        payload_quoting=col.payload_quoting,
                         target_column_transformation=col.target_column_transformation,
                         target_column_datatype=col.target_column_datatype or None,
                         description=col.description or None,
@@ -1577,6 +1578,7 @@ class ModelBuilder:
                 LinkHubReferenceDefinition(
                     hub_name=hub_ref.hub.hub_physical_name,
                     hub_hashkey_alias_in_link=hub_ref.hub_hashkey_alias_in_link or None,
+                    hub_hashkey=hub_ref.hub.hub_hashkey_name or None,
                 )
                 for hub_ref in hub_refs
             ]

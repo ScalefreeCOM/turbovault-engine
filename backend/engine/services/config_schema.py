@@ -672,6 +672,17 @@ class OutputConfiguration(BaseModel):
         ),
     )
 
+    test_arguments: Literal["top_level", "nested"] = Field(
+        "top_level",
+        description=(
+            "Where the generated tests' arguments go (a relationships test's to "
+            "and field): top_level, which every dbt version reads (dbt 1.10+ "
+            "warns that it is deprecated), or nested under arguments:, which "
+            "dbt 1.12+ expects (older versions only with the flag "
+            "require_generic_test_arguments_property)"
+        ),
+    )
+
     generate_dbml: bool = Field(
         False,
         description="Whether to generate DBML file alongside dbt project (for future use)",

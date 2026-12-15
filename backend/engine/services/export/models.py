@@ -729,6 +729,9 @@ class LinkHubReferenceDefinition(BaseModel):
 
     hub_name: str
     hub_hashkey_alias_in_link: str | None = None
+    hub_hashkey: str | None = Field(
+        None, description="The hub's hash key column (its relationships test's field)"
+    )
 
 
 class LinkDefinition(BaseModel):
@@ -1060,6 +1063,13 @@ class SatelliteColumnDef(BaseModel):
         description=(
             "Position in the hash diff where it differs from the column order. "
             "None: hashed in column order, after the positioned columns"
+        ),
+    )
+    payload_quoting: Literal["", "brackets", "double_quotes", "backticks"] = Field(
+        default="",
+        description=(
+            "Standard satellites: the quotes the payload writes around the name "
+            "(a reserved word on the warehouse). Empty: none"
         ),
     )
     target_column_transformation: str | None = Field(

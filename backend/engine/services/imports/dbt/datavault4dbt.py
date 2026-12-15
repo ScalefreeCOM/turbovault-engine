@@ -14,6 +14,9 @@ wrote them. This module turns them into what the macro works with:
   (``source_model_processing``, ``process_prejoined_columns``, ...), so the
   mapping sees one shape per parameter whatever version or notation the
   project uses.
+- Column names lose the identifier quotes a project may write around them
+  (``'[from]'``, ``'"Index"'``, spec D49): they name the column ``from``.
+  A Satellite's payload keeps their style (``quoting``).
 
 The signatures are the union of datavault4dbt 1.0.0, 1.18.3 and 2.3.0.
 """
@@ -27,6 +30,7 @@ import yaml
 
 from engine.services.imports.dbt.extract import CapturedCall, is_unresolved
 from engine.services.imports.dbt.yaml_loading import load_yaml
+from engine.services.naming import split_identifier_quoting, unquoted_identifier
 
 # Parameters per macro (without yaml_metadata), all supported versions.
 SIGNATURES: dict[str, frozenset[str]] = {
@@ -467,7 +471,10 @@ def normalize_source_models(
                 normalized[key] = default
         for key in ("bk_columns", "fk_columns", "payload", "ref_keys"):
             if key in normalized:
-                normalized[key] = as_list(normalized[key])
+                normalized[key] = [
+                    column_name(item) if isinstance(item, str) else item
+                    for item in as_list(normalized[key])
+                ]
         if normalized.get("rsrc_static") is not None:
             normalized["rsrc_static"] = as_list(normalized["rsrc_static"])
         if isinstance(normalized.get("name"), dict) and "__ref__" in normalized["name"]:
@@ -504,15 +511,15 @@ def normalize_hashed_columns(
     for name, spec in (value or {}).items() if isinstance(value, dict) else []:
         if isinstance(spec, dict) and as_bool(spec.get("is_hashdiff"), False):
             hashdiffs[str(name)] = {
-                "columns": [str(column) for column in as_list(spec.get("columns"))],
+                "columns": [column_name(c) for c in as_list(spec.get("columns"))],
                 "exclude_columns": as_bool(spec.get("exclude_columns"), False),
             }
         elif isinstance(spec, dict):
             hashkeys[str(name)] = [
-                str(column) for column in as_list(spec.get("columns"))
+                column_name(column) for column in as_list(spec.get("columns"))
             ]
         else:
-            hashkeys[str(name)] = [str(column) for column in as_list(spec)]
+            hashkeys[str(name)] = [column_name(column) for column in as_list(spec)]
     return hashkeys, hashdiffs
 
 
@@ -618,17 +625,32 @@ def normalize_hashdiff(value: Any) -> tuple[str | None, str | None]:
     return None, None
 
 
+def column_name(value: Any) -> str:
+    """A column parameter's name, without identifier quotes (spec D49)."""
+    return unquoted_identifier(str(value))
+
+
 def normalize_payload(value: Any) -> list[dict[str, str]]:
-    """``src_payload`` / ``payload`` as [{column, alias}] (alias may equal column)."""
+    """``src_payload`` / ``payload`` as [{column, alias, quoting}] (alias may
+    equal column). Names lose their identifier quotes; ``quoting`` is their
+    style (the alias's, else the column's), "" for none."""
     result = []
     for item in as_list(value):
         if isinstance(item, dict):
-            column = str(item.get("source_column") or item.get("name") or "")
-            alias = str(item.get("alias") or column)
+            written_column = str(item.get("source_column") or item.get("name") or "")
+            written_alias = str(item.get("alias") or written_column)
         else:
-            column = alias = str(item)
+            written_column = written_alias = str(item)
+        column, column_quoting = split_identifier_quoting(written_column)
+        alias, alias_quoting = split_identifier_quoting(written_alias)
         if column:
-            result.append({"column": column, "alias": alias})
+            result.append(
+                {
+                    "column": column,
+                    "alias": alias or column,
+                    "quoting": alias_quoting or column_quoting,
+                }
+            )
     return result
 
 

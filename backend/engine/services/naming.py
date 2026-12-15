@@ -142,6 +142,44 @@ def is_reserved_word(name: str) -> bool:
     return name.lower() in SQL_RESERVED_WORDS
 
 
+# Identifier quoting a dbt project writes around a column name where
+# datavault4dbt doesn't quote it itself (spec D49): style -> (open, close)
+IDENTIFIER_QUOTING: dict[str, tuple[str, str]] = {
+    "brackets": ("[", "]"),
+    "double_quotes": ('"', '"'),
+    "backticks": ("`", "`"),
+}
+
+
+def split_identifier_quoting(name: str) -> tuple[str, str]:
+    """``name`` without identifier quotes, and their style ("" when none).
+
+    ``[from]`` -> (``from``, ``brackets``), ``"Index"`` -> (``Index``,
+    ``double_quotes``), ``` `to` ``` -> (``to``, ``backticks``). A name that
+    only starts or ends with a quote, or holds one inside, is left as is.
+    """
+    text = name.strip()
+    for style, (opening, closing) in IDENTIFIER_QUOTING.items():
+        if len(text) > 2 and text[0] == opening and text[-1] == closing:
+            inner = text[1:-1]
+            if inner.strip() == inner and opening not in inner and closing not in inner:
+                return inner, style
+    return name, ""
+
+
+def unquoted_identifier(name: str) -> str:
+    """``name`` without identifier quotes (``[from]`` -> ``from``)."""
+    return split_identifier_quoting(name)[0]
+
+
+def quote_identifier(name: str, style: str | None) -> str:
+    """``name`` in the identifier quotes of ``style`` (none for "" or None)."""
+    if not style or style not in IDENTIFIER_QUOTING:
+        return name
+    opening, closing = IDENTIFIER_QUOTING[style]
+    return f"{opening}{name}{closing}"
+
+
 def too_long_reason(name: str) -> str | None:
     """Why ``name`` is too long for Postgres, or None.
 

@@ -21,6 +21,7 @@ from engine.services.export.model_outputs import (
     entity_base_name,
     satellite_pattern,
 )
+from engine.services.naming import quote_identifier
 
 from . import project_yml
 from .file_writer import write_sql_file, write_yaml_file
@@ -117,6 +118,20 @@ def _file_name_error(model_name: str) -> str | None:
     ):
         return f"'{model_name}' can't name a model file: no slashes or '..'"
     return None
+
+
+def _quoted_payload(satellite: SatelliteDefinition) -> list[str]:
+    """A standard satellite's payload names in their identifier quotes
+    (spec D49): what its SQL must name."""
+    if satellite.satellite_type != "standard":
+        return []
+    return [
+        quote_identifier(
+            column.target_column_name or column.source_column, column.payload_quoting
+        )
+        for column in satellite.columns
+        if column.payload_quoting
+    ]
 
 
 def _in_folder_of(
@@ -679,6 +694,7 @@ class DbtProjectGenerator:
             **context,
             **model_config.context(),
             "generate_tests": self._generate_tests,
+            "test_arguments": self.config.test_arguments,
         }
         sql_content = yaml_content = None
         if sql_template is not None:
@@ -1389,6 +1405,9 @@ class DbtProjectGenerator:
                     yaml_template=yaml_template,
                     context=context,
                     model_config=model_config,
+                    # A template copy from before payload quoting writes
+                    # reserved words bare, which sat_v0 doesn't quote
+                    references=_quoted_payload(satellite),
                 )
 
                 self.report.satellites_generated += 1

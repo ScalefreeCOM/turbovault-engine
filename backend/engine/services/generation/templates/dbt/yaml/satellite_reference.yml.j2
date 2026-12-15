@@ -7,12 +7,14 @@ models:
     config:
       tags: [[ model_tags(['satellite', 'reference', 'raw_vault', (group | technical_name) if group else none]) ]]
     columns:
+[# Each reference key's tests: not_null, and a relationships test on the reference hub's column #]
 [% for bk in parent_business_keys %]
       - name: [[ bk | yaml_scalar ]]
         description: "Parent reference key"
 [% if generate_tests %]
         data_tests:
           - not_null
+[[ [relationships_test(parent_entity, bk, test_arguments)] | yaml_block(10) ]]
 [% endif %]
 [% endfor %]
       - name: [[ hashdiff_name ]]

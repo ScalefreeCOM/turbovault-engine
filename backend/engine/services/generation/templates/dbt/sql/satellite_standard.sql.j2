@@ -14,9 +14,11 @@ src_hashdiff:
 [% else %]
 src_hashdiff: [[ hashdiff_name ]]
 [% endif %]
+[# sat_v0 writes its payload as given: a name that is a reserved word keeps #]
+[# the quotes the column's payload_quoting names ([from], "from", `from`) #]
 src_payload:
 [% for col in columns %]
-    - [[ (col.target_column_name if col.target_column_name else col.source_column) | yaml_scalar ]]
+    - [[ ((col.target_column_name if col.target_column_name else col.source_column) | quote_identifier(col.payload_quoting)) | yaml_scalar ]]
 [% endfor %]
 [% if disable_hwm %]
 disable_hwm: true

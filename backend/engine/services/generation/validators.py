@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from engine.services.generation.folder_config import relative_yaml_path
 from engine.services.generation.name_validation import validate_names
+from engine.services.naming import is_reserved_word
 from engine.services.source_values import ValueKind, classify
 
 if TYPE_CHECKING:
@@ -858,6 +859,38 @@ def _validate_satellite(satellite: SatelliteDefinition) -> ValidationResult:
             message="Standard satellite should have a hashdiff defined",
             code="SAT_004",
         )
+
+    # sat_v0 writes its payload as given (spec D49): a reserved word fails
+    # unquoted on most warehouses
+    if satellite.satellite_type == "standard":
+        bare = [
+            name
+            for column in satellite.columns
+            if not column.payload_quoting
+            and is_reserved_word(
+                name := column.target_column_name or column.source_column
+            )
+        ]
+        if bare:
+            result.add_warning(
+                entity_type="satellite",
+                entity_name=satellite.satellite_name,
+                field="columns",
+                message=(
+                    f"Satellite '{satellite.satellite_name}': "
+                    + ", ".join(f"'{name}'" for name in bare)
+                    + (
+                        " is an SQL reserved word"
+                        if len(bare) == 1
+                        else " are SQL reserved words"
+                    )
+                    + ". datavault4dbt's sat_v0 writes its payload as given on most "
+                    "warehouses (Snowflake quotes it), so the model can fail. Set "
+                    "the column's payload quoting (brackets on SQL Server and other "
+                    "T-SQL warehouses, double quotes on most others)"
+                ),
+                code="SAT_005",
+            )
 
     return result
 

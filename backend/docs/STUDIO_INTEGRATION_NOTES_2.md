@@ -13,9 +13,10 @@ section is completed when the Engine change lands).
 | # | Change | Status | Studio work |
 |---|--------|--------|-------------|
 | 1 | [Stage hashes as the entities define them; multi-active tables; kept hash columns](#1-stage-hashes-as-the-entities-define-them-multi-active-tables-kept-hash-columns) | Merged (PR #262) | Fields on source tables, Satellite columns and reference table assignments (migration 0034); stage template refreshed (0035); copy for six import and two validation codes |
-| 2 | [Model YAML the dbt project keeps](#2-model-yaml-the-dbt-project-keeps) | In review (PR #264) | An import option (`keep_model_yaml`); copy for two import codes |
-| 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | In review (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
-| 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | In review (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
+| 2 | [Model YAML the dbt project keeps](#2-model-yaml-the-dbt-project-keeps) | Merged (PR #264) | An import option (`keep_model_yaml`); copy for two import codes |
+| 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | Merged (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
+| 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | Merged (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
+| 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | In review (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
 
 ---
 
@@ -102,7 +103,7 @@ names, and a name that isn't a satellite column goes to `include_other` / `exclu
 
 ## 2. Model YAML the dbt project keeps
 
-**Status:** In review (PR #264). Background: spec D46 and §9.8 in
+**Status:** Merged (PR #264). Background: spec D46 and §9.8 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 dbt projects often describe their models in shared YAML files (a folder's `_models.yml`). TurboVault writing its
@@ -135,7 +136,7 @@ Model outputs are replaced wholesale on import, so `generate_yaml` is set (or em
 
 ## 3. `config()` values the model computes
 
-**Status:** In review (PR #264). Background: spec D47 and §9.8.
+**Status:** Merged (PR #264). Background: spec D47 and §9.8.
 
 A model may compute a `config()` value: `post_hook=my_macro(flag=false)`, `enabled=var('load_x')`. dbt's manifest
 records such a value as text, indistinguishable from a string; written back as a string, a hook would run the
@@ -168,7 +169,7 @@ model did.
 
 ## 4. Sources as the dbt project declares them
 
-**Status:** In review (PR #264). Background: spec D48 and §9.8.
+**Status:** Merged (PR #264). Background: spec D48 and §9.8.
 
 TurboVault writes the sources files of the dbt projects it generates. An imported project's sources now come back
 the way the project declared them: the source's name as written, its file, the warehouse table of each table,
@@ -244,3 +245,76 @@ half the project's source tables list columns; `--apply-settings` writes it to `
 - Project settings: `source_columns` (All columns / Only described columns).
 - Copy for `validate.source.sources_file_invalid`; the reworded `write.sources_kept`.
 - Generated output preview: sources files are no longer one per system when systems share a file.
+
+---
+
+## 5. Quoted payload names; relationships tests
+
+**Status:** In review (PR #265). Background: spec D49 and D34 in
+[`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md); "Tests" in
+[`06_dbt_generation.md`](06_dbt_generation.md).
+
+Two changes to the generated dbt output. Links and Satellites now test their references (`relationships`
+tests), for every project that generates tests. And a standard Satellite's payload column can carry identifier
+quotes for a name that is a reserved word on the warehouse (`[from]` on SQL Server and other T-SQL warehouses): datavault4dbt's
+`sat_v0` writes its payload as given on every warehouse but Snowflake, while its other macros quote names
+themselves.
+
+### Data model (migration `0038_satellite_payload_quoting`)
+
+| Model | Field | Type | Meaning |
+|-------|-------|------|---------|
+| `SatelliteColumn` | `payload_quoting` | string choice, default `""` | Standard Satellites: the quotes `sat_v0` writes around the column's name. `""` none, `brackets` (`[from]`: SQL Server and other T-SQL warehouses), `double_quotes` (`"from"`), `backticks` (`` `from` ``). Other Satellite types ignore it. |
+
+JSON export and import: `satellites[].columns[].payload_quoting`. A field left out keeps the stored value; `""`
+sets none. Export model (template context): `SatelliteColumnDef.payload_quoting`, and
+`LinkHubReferenceDefinition.hub_hashkey` (the Hub's hash key name, output only: the relationships tests' `field`).
+
+### Setting
+
+`output.test_arguments`: `top_level` (default) or `nested`. Where the generated tests' arguments (`to`, `field`)
+go: top-level, which every dbt version reads (dbt 1.10+ warns that it is deprecated), or under `arguments:`, which
+dbt 1.12+ expects (1.10 and 1.11 only with the flag `require_generic_test_arguments_property`). Runtime config
+`test_arguments`; dbt only. The dbt import suggests it (`dbt.setting_suggested`) from the project's
+`require_generic_test_arguments_property` flag, else its dbt version (`nested` from 1.12; neither known: no
+suggestion); `--apply-settings` writes it to `output.test_arguments`.
+
+### Generation (generated output changes)
+
+- **Every project with tests on (`generate_tests`):** a Link's foreign hash keys (standard and non-historized
+  Links) get a `relationships` test on their Hub's hash key; a Satellite's parent hash key (standard,
+  multi-active, non-historized, effectivity, record-tracking) one on its parent Hub or Link; a reference
+  Satellite's reference keys one on the reference Hub's columns. The YAML file of every Link and Satellite
+  changes. With tests off, none.
+- Template helpers: the global `relationships_test(model, field, test_arguments)` (returns the entry, for
+  `yaml_block`), the variable `test_arguments` (anyone else rendering a template gets `top_level`), the filter
+  `quote_identifier(style)`.
+- **Standard Satellite (`sat_v0`):** a column with `payload_quoting` is listed quoted, `- "[from]"`.
+- **Templates:** migration `0039_refresh_templates_quoting_relationships` replaces unedited copies of the standard
+  Satellite SQL template and the YAML templates of Links (standard, non-historized) and Satellites (standard,
+  multi-active, non-historized, effectivity, record-tracking, reference). An edited standard Satellite SQL copy
+  that doesn't write the quoting gets `render.template_outdated` (TPL_003) naming the quoted names. An edited YAML
+  copy keeps writing no relationships tests, without a warning. Studio-stored templates need the same update.
+
+### Validation (new code, warning)
+
+- `validate.satellite.payload_reserved_word` (SAT_005): a standard Satellite's payload column (its target name,
+  else its source column's) is named like an SQL reserved word and has no payload quoting.
+
+### dbt import
+
+- A column name wholly in brackets, double quotes or backticks is read as the name without them, in every
+  macro argument naming columns. A standard Satellite's payload keeps the quoting in `payload_quoting`. (A Hub
+  whose business keys a project wrote quoted, `'"Index"'`, was left out before.)
+- A Link whose foreign hash key matches several Hubs comes back where the project has a relationships test on
+  the column (D34). TurboVault's own generated projects now always have one.
+- Suggests `test_arguments` (above).
+
+**Studio:**
+- Satellite column grid (standard Satellites): a "Payload quoting" dropdown (None / Brackets `[name]` / Double
+  quotes `"name"` / Backticks `` `name` ``); hidden or disabled for other Satellite types.
+- Project settings (dbt): `test_arguments` (Top-level / Under `arguments:`).
+- Copy for `validate.satellite.payload_reserved_word`.
+- Template editor: document `relationships_test`, `test_arguments` and the `quote_identifier` filter with the
+  template variables (`export_model_template_context`).
+- Generated output preview: Link and Satellite YAML files now carry relationships tests.

@@ -406,13 +406,30 @@ source that names none.
 **Tests.** YAML templates write each model's `data_tests:` inside
 `[% if generate_tests %]`, the project's `output.generate_tests` setting
 (default on). A Satellite's v1 view has none of its own: it repeats its v0
-table, whose tests cover the same rows. A source column without a known type
+table, whose tests cover the same rows. Besides `unique` and `not_null` on the
+hash keys, a Link's foreign hash keys get a `relationships` test on their
+Hub's hash key, a Satellite's parent hash key one on its parent, and a
+reference Satellite's reference keys one on the reference Hub's columns. The
+template function `relationships_test(model, field, test_arguments)` writes
+one; `output.test_arguments` places its `to` and `field`: `top_level`
+(default; every dbt version reads it, dbt 1.10+ warns that it is deprecated)
+or `nested` under `arguments:` (dbt 1.12+, earlier only with the flag
+`require_generic_test_arguments_property`). Importing a dbt project suggests
+the one its dbt version or flag expects.
+
+**Quoted payload names.** datavault4dbt's `sat_v0` writes its payload as
+given on every warehouse but Snowflake; its other macros quote names
+themselves. A standard Satellite's column with `payload_quoting`
+(`brackets`, `double_quotes`, `backticks`) is written in those quotes there
+(`- "[from]"`), through the `quote_identifier` filter, and only there (spec
+D49). A payload column named like a reserved word without one is warned
+about (`validate.satellite.payload_reserved_word`). A source column without a known type
 (a dbt project imported without its catalog) gets no `data_type` in the
 sources file.
 
 > **Workspace copies of the templates.** A workspace copies the bundled
 > templates into its database once, and those copies win. Migrations `0020`,
-> `0027`, `0028`, `0029` and `0032` replace unedited copies of earlier bundled versions
+> `0027`, `0028`, `0029`, `0032`, `0035`, `0037` and `0039` replace unedited copies of earlier bundled versions
 > with the current ones. An edited copy keeps its fixed `config()` block and `_v0`/`_v1`
 > names: it works for models without stored settings, and generation reports
 > `render.template_outdated` on a model whose stored settings or name it
@@ -588,6 +605,7 @@ validate.hub.missing_hashkey          validate.hub.no_business_keys      validat
 validate.link.missing_hashkey         validate.link.too_few_hubs         validate.link.no_sources
 validate.link.nh_without_payload      validate.link.no_hashkey_input
 validate.satellite.no_parent          validate.satellite.no_stage        validate.satellite.no_columns       validate.satellite.no_hashdiff
+validate.satellite.payload_reserved_word
 validate.pit.no_satellites            validate.pit.no_snapshot_logic     validate.pit.no_tracked_entity
 validate.snapshot.no_name             validate.snapshot.no_start_date    validate.snapshot.no_logic_patterns
 validate.name.invalid                 validate.name.case_collision       validate.name.source_needs_quoting

@@ -341,6 +341,10 @@ class GenerationConfig:
     # (those with a description or a test)
     source_columns: str = "all"
 
+    # Where generated tests' arguments go: top_level, or nested under
+    # arguments: (dbt 1.12+)
+    test_arguments: str = "top_level"
+
     # Validation mode
     mode: Literal["strict", "lenient"] = "strict"
     skip_validation: bool = False

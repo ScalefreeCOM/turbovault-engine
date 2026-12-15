@@ -288,6 +288,25 @@ class SatelliteColumn(models.Model):
         ),
     )
 
+    class PayloadQuoting(models.TextChoices):
+        NONE = "", "None"
+        BRACKETS = "brackets", "Brackets: [name]"
+        DOUBLE_QUOTES = "double_quotes", 'Double quotes: "name"'
+        BACKTICKS = "backticks", "Backticks: `name`"
+
+    payload_quoting = models.CharField(
+        max_length=20,
+        blank=True,
+        default=PayloadQuoting.NONE,
+        choices=PayloadQuoting.choices,
+        help_text=(
+            "Standard satellites: the quotes the payload writes around the "
+            "column name, for a name that is a reserved word (from, to) on the "
+            "warehouse. datavault4dbt's sat_v0 writes its payload as given on "
+            "most warehouses; its other macros quote names themselves"
+        ),
+    )
+
     created_at = models.DateTimeField(
         auto_now_add=True, help_text="Timestamp when the satellite column was created"
     )
