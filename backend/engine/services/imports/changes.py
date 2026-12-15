@@ -147,6 +147,35 @@ def _written(obj: models.Model, names: Iterable[str]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+class PendingRows:
+    """New rows of one entity's collection, inserted together once it is complete.
+
+    A table's columns, or a Satellite's, cost one statement instead of one each.
+    """
+
+    def __init__(self, write: Callable[[list[Any]], None]) -> None:
+        self._write = write
+        self._rows: list[Any] = []
+
+    def add(self, row: Any) -> None:
+        self._rows.append(row)
+
+    def existing(self, row: Any) -> Any:
+        """``row`` as ``upsert`` may update it: inserted first, if it was pending.
+
+        A source can describe a column twice; the second description then changes
+        a row that isn't in the database yet.
+        """
+        if row is not None and row._state.adding:
+            self.insert()
+        return row
+
+    def insert(self) -> None:
+        rows, self._rows = self._rows, []
+        if rows:
+            self._write(rows)
+
+
 def upsert(
     model: type[models.Model],
     *,
@@ -156,6 +185,7 @@ def upsert(
     create_values: Mapping[str, Any] | None = None,
     existing: Any = LOOKUP,
     path: tuple[str, ...] = (),
+    insert: Callable[[Any], None] | None = None,
 ) -> tuple[Any, bool]:
     """Insert the row, or bring an existing one in line with ``values``.
 
@@ -166,8 +196,9 @@ def upsert(
     knows there is none); by default it is looked up.
 
     ``path`` places the row in its entity: empty for the entity's own row,
-    else the (collection, key) pairs down to this child. Returns the row and
-    whether it was inserted.
+    else the (collection, key) pairs down to this child. ``insert`` takes a new
+    row in place of its ``save()``, for a caller that inserts several together
+    (``PendingRows``). Returns the row and whether it was inserted.
     """
     if existing is LOOKUP:
         existing = model._default_manager.filter(**lookup).first()
@@ -175,9 +206,12 @@ def upsert(
     if existing is None:
         written = {**(create_values or {}), **values}
         obj = model(**lookup, **written)
-        # A full save, so the model's own hooks (sort orders, hashkey names)
-        # and the signals that create staging columns run as they always do.
-        obj.save()
+        if insert is not None:
+            insert(obj)
+        else:
+            # A full save, so the model's own hooks (sort orders, hashkey names)
+            # and the signals that create staging columns run as they always do.
+            obj.save()
         if path:
             outcome.record(path, kind="added", after=_written(obj, written))
         else:

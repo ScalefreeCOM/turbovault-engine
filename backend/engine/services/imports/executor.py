@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, time
+from functools import partial
 from typing import Any
 
 from django.core.exceptions import ValidationError
@@ -55,10 +56,12 @@ from engine.models import (
 )
 from engine.models.model_output import normalize_folder
 from engine.models.snapshot_control import create_default_logic
+from engine.services.bulk import insert_rows
 from engine.services.export.model_outputs import derived_model_name
 from engine.services.imports.changes import (
     LOOKUP,
     OpOutcome,
+    PendingRows,
     remove,
     sync_members,
     upsert,
@@ -87,7 +90,10 @@ from engine.services.imports.planner import (
     UpdateOp,
 )
 from engine.services.imports.progress import ProgressCallback, emit
-from engine.services.imports.staging_helpers import get_or_create_staging_column
+from engine.services.imports.staging_helpers import (
+    get_or_create_staging_column,
+    insert_source_columns,
+)
 from engine.services.imports.types import (
     EntityRef,
     ErrorStrategy,
@@ -463,6 +469,7 @@ class _Executor:
         existing: Any = LOOKUP,
         path: tuple[str, ...] = (),
         outcome: OpOutcome | None = None,
+        insert: Callable[[Any], None] | None = None,
     ) -> tuple[Any, bool]:
         target = outcome or self._current
         assert target is not None
@@ -475,6 +482,7 @@ class _Executor:
             create_values=create_values,
             existing=existing,
             path=path,
+            insert=insert,
         )
         if target is not self._current and len(target.changes) > recorded:
             # A change reported on another entity must go if this op is undone.
@@ -990,6 +998,7 @@ class _Executor:
         # A format that describes them (JSON) lists real source columns, which
         # may share a derived column's name: the derived column shadows it.
         describes_derived = table_d.derived_columns is not None
+        pending = PendingRows(self._insert_source_columns)
         for col in table_d.columns.values():
             if not describes_derived and (obj.pk, col.name.lower()) in (
                 self._derived_columns
@@ -1007,18 +1016,25 @@ class _Executor:
                     data_tests=col.data_tests,
                 ),
                 create_values={"source_column_datatype": ""},
-                existing=self._column_of(obj, col.name),
+                existing=pending.existing(self._column_of(obj, col.name)),
                 path=("columns", col.name),
+                insert=pending.add,
             )
             self._cache(columns, col.name, sc)
             self._cache(self._source_columns, (table_d.physical_name, col.name), sc)
             self._cache(self._source_columns, (table_d.identifier, col.name), sc)
+        pending.insert()
 
         self._apply_model_outputs(
             "source_table", obj, table_d.outputs, op.entity_type, op.name
         )
         if table_d.reads is not None:
             self._apply_reads(obj, table_d.reads)
+
+    def _insert_source_columns(self, columns: list[SourceColumn]) -> None:
+        for staging in insert_source_columns(columns):
+            key = ("SourceColumn", staging.source_column_id)
+            self._cache(self._staging, key, staging)
 
     def _apply_reads(self, table: SourceTable, identifiers: list[str]) -> None:
         """Make a pre-stage's lineage the tables ``identifiers`` name.
@@ -1944,6 +1960,17 @@ class _Executor:
             key=lambda c: (c.sort_order is None, c.sort_order or 0),
         )
 
+        pending = PendingRows(partial(insert_rows, SatelliteColumn))
+
+        def add_column(column: SatelliteColumn) -> None:
+            if column.column_sort_order is None:
+                # After the last one, as SatelliteColumn.save() would put it.
+                column.column_sort_order = 1 + max(
+                    (c.column_sort_order or 0 for c in existing_columns.values()),
+                    default=0,
+                )
+            pending.add(column)
+
         for col_d in ordered_cols:
             staging = self._resolve_staging_column(
                 d.source_table_identifier, col_d.source_column_name
@@ -1974,10 +2001,12 @@ class _Executor:
                         payload_quoting=col_d.payload_quoting,
                     ),
                 },
-                existing=existing_columns.get(staging.pk),
+                existing=pending.existing(existing_columns.get(staging.pk)),
                 path=("columns", col_d.source_column_name),
+                insert=add_column,
             )
             existing_columns[staging.pk] = column
+        pending.insert()
 
     # ------------------------------------------------------- snapshot control
     def _upsert_snapshot_control(self, op: CreateOp | UpdateOp) -> None:
