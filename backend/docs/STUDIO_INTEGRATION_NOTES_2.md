@@ -17,7 +17,7 @@ section is completed when the Engine change lands).
 | 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | Merged (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
 | 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | Merged (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
 | 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | Merged (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
-| 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | In review | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
+| 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | In review (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
 
 ---
 
@@ -324,7 +324,7 @@ suggestion); `--apply-settings` writes it to `output.test_arguments`.
 
 ## 6. Project macros, tested hash keys, snapshot controls in dbt, kept files
 
-**Status:** In review. Background: spec D50–D53 in
+**Status:** In review (PR #266). Background: spec D50–D53 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 Five changes, from the first customer project imported: how the dbt import treats a project's own macros, a
