@@ -165,6 +165,39 @@ With `output.generate_tests` on (the default), each model's YAML file tests it:
 
 Importing a dbt project suggests the value its dbt version or flag expects.
 
+`output.tests` turns each of these tests off on its own (spec D56), e.g.
+`tests: {hash_key_not_null: false}`. Tests left out are on;
+`output.generate_tests: false` still turns all off.
+
+| Key | Test |
+|-----|------|
+| `hash_key_unique`, `hash_key_not_null` | A Hub's and a Link's own hash key; `not_null` also a PIT's tracked hash key |
+| `business_key_unique`, `business_key_not_null` | A Hub's business keys (`not_null`); a reference Hub's keys (`unique` only where the Hub has one key) |
+| `foreign_key_not_null`, `foreign_key_relationships` | A Link's foreign hash keys; `relationships` to the Hub's hash key |
+| `parent_key_not_null`, `parent_key_relationships` | A Satellite's parent hash key, a reference Satellite's reference keys; `relationships` to the parent |
+| `dimension_key_unique`, `dimension_key_not_null` | A PIT's dimension key |
+| `snapshot_date_unique`, `snapshot_date_not_null` | A snapshot control's snapshot date |
+
+## Column names and descriptions in the YAML
+
+The YAML files name the columns datavault4dbt adds (load date, record source,
+load end date, snapshot date, is-current flag, ...) as the project's
+datavault4dbt variables do: `datavault4dbt.ldts_alias`, `rsrc_alias`,
+`ledts_alias`, `sdts_alias`, `is_current_col_alias`, `is_active_alias`,
+`stg_alias` in the generated `dbt_project.yml`'s `vars:`, or in the one of the
+dbt project generated into when TurboVault keeps it. Without them they use
+datavault4dbt's defaults (`ldts`, `rsrc`, `ledts`, `sdts`, `IS_CURRENT`,
+`is_active`, `stg`). An entity's own alias wins (a satellite v1's
+`ledts_alias`, an effectivity satellite's `is_active_alias`, a snapshot
+control's `sdts_alias`). A PIT lists `hk_<model>` and `<load date>_<model>`
+for each satellite model it reads, as datavault4dbt's `pit` writes them
+(spec D54).
+
+A model or column without a stored description gets a generic one ("Load
+date timestamp", "Hash key for customer_h"). `output.default_descriptions:
+false` leaves these out: only stored descriptions are written, and the columns
+are still listed with their tests (spec D55). The texts are the templates'.
+
 ## Custom Templates
 
 Templates can be customized via Django Admin:

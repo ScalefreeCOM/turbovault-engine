@@ -17,7 +17,8 @@ section is completed when the Engine change lands).
 | 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | Merged (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
 | 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | Merged (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
 | 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | Merged (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
-| 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | In review (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
+| 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | Merged (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
+| 7 | [YAML column names from the project's variables; default descriptions; single tests off](#7-yaml-column-names-from-the-projects-variables-default-descriptions-single-tests-off) | In review | Two settings (`tests`, `default_descriptions`); templates refreshed (0041); generated model YAML changes for every project (Satellite v1, PIT, record-tracking Satellite, reference Hub); template helpers |
 
 ---
 
@@ -324,7 +325,7 @@ suggestion); `--apply-settings` writes it to `output.test_arguments`.
 
 ## 6. Project macros, tested hash keys, snapshot controls in dbt, kept files
 
-**Status:** In review (PR #266). Background: spec D50–D53 in
+**Status:** Merged (PR #266). Background: spec D50–D53 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 Five changes, from the first customer project imported: how the dbt import treats a project's own macros, a
@@ -429,3 +430,101 @@ copy of the repository, so kept files simply don't show up in the delivery's dif
 - Delivery: a project imported from dbt may have files the delivery doesn't touch where only the format
   differed (with the setting on).
 
+
+---
+
+## 7. YAML column names from the project's variables; default descriptions; single tests off
+
+**Status:** In review. Background: spec D54–D56 in
+[`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md); "Tests" and "Column names and
+descriptions in the YAML" in [`06_dbt_generation.md`](06_dbt_generation.md).
+
+Three changes to the generated models' YAML files, from a developer testing the first customer project:
+- the columns datavault4dbt adds are named as the project's datavault4dbt variables name them (they were always
+  `ldts`, `rsrc`, ...);
+- the generic descriptions can be turned off;
+- each generated test can be turned off on its own.
+
+No data model change.
+
+### Settings
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `output.tests` | mapping of test key to boolean | `{}` | Turns single generated tests off, e.g. `{hash_key_not_null: false}`. Tests left out are on; `output.generate_tests: false` still turns all off. An unknown key is rejected when the config is validated. |
+| `output.default_descriptions` | boolean | `true` | Off: a model or column without a stored description gets none (instead of "Load date timestamp", "Hash key for customer_h", ...). The columns are still listed, with their tests. |
+
+Runtime config `tests`, `default_descriptions`; both dbt only. The keys of `output.tests`:
+
+| Key | Test |
+|-----|------|
+| `hash_key_unique`, `hash_key_not_null` | A Hub's and a Link's own hash key; `not_null` also a PIT's tracked hash key |
+| `business_key_unique`, `business_key_not_null` | A Hub's business keys (`not_null`); a reference Hub's keys (`unique` only where the Hub has one key) |
+| `foreign_key_not_null`, `foreign_key_relationships` | A Link's foreign hash keys; `relationships` to the Hub's hash key |
+| `parent_key_not_null`, `parent_key_relationships` | A Satellite's parent hash key, a reference Satellite's reference keys; `relationships` to the parent |
+| `dimension_key_unique`, `dimension_key_not_null` | A PIT's dimension key |
+| `snapshot_date_unique`, `snapshot_date_not_null` | A snapshot control's snapshot date |
+
+The keys are the `GeneratedTest` literal in `engine/services/config_schema.py`.
+
+### Generation (generated output changes)
+
+- **Column names.** The YAML files name the columns datavault4dbt adds as the project's variables do:
+  `datavault4dbt.ldts_alias`, `rsrc_alias`, `ledts_alias`, `sdts_alias`, `is_current_col_alias`,
+  `is_active_alias`, `stg_alias`. These come from the project's `global_vars`, or from the `dbt_project.yml` of the
+  dbt project generated into when TurboVault keeps it. Without them, datavault4dbt's defaults: `ldts`, `rsrc`,
+  `ledts`, `sdts`, `IS_CURRENT`, `is_active`, `stg`. A value that is a Jinja expression or empty is ignored (the
+  default applies). An entity's own alias wins:
+  - a Satellite v1's `ledts_alias`;
+  - an effectivity Satellite's `is_active_alias` (before: always `is_active`);
+  - a snapshot control's `sdts_alias` (before: always `sdts`).
+
+  A project with those variables (like an imported one that sets `ldts_alias: load_date`) gets different names in
+  the YAML of stages, Hubs, Links, Satellites, PITs and snapshot controls. A project without them keeps its names,
+  apart from the models below.
+- **Every project:** some models' YAML now lists the columns datavault4dbt writes:
+  - **Satellite v1 view:**
+    - the record source column is new;
+    - the load end date is `ledts` (was `load_end_date`), or the view's `ledts_alias`;
+    - the is-current flag is `IS_CURRENT` (was `is_current`), and it's left out with `v1_add_is_current_flag` off;
+    - the payload is left out with `v1_include_payload` off;
+    - the default description says "(with load end dates)" instead of "(with load_end_date)".
+  - **PIT:**
+    - per satellite model it reads, `hk_<model>` and `ldts_<model>` (was `<satellite>_ldts` and `<satellite>_ledts`);
+    - `type` with a PIT type;
+    - the record source with a custom record source.
+  - **Record-tracking Satellite:** the stage column (`stg`) instead of `ledts` and `tracking_status`.
+  - **Reference Hub:** `unique` on a key only where the Hub has one key. Before, each key of a composite key got
+    one, a test that fails.
+- **Descriptions:** with `default_descriptions` off, only stored descriptions are written.
+- **Tests:** with `tests`, the tests turned off are left out. A column without tests has no `data_tests:` key.
+- **Template helpers** (Jinja globals; anyone else rendering a template gets the defaults in brackets):
+  - `data_tests(column, *tests)`: returns the tests the project keeps, for `yaml_block`. `column` is the column
+    kind (`hash_key`, `business_key`, `foreign_key`, `parent_key`, `dimension_key`, `snapshot_date`); a test is a
+    name or a mapping like `relationships_test(...)`, and `none` is skipped.
+  - `generated_tests` (`{}`): the `output.tests` mapping.
+  - `dv_columns` (datavault4dbt's defaults): the column names, `dv_columns.ldts`, `.rsrc`, `.ledts`, `.sdts`,
+    `.is_current`, `.is_active`, `.stg`.
+  - `default_descriptions` (`true`).
+
+  `generate_tests` stays.
+- **Templates:**
+  - Migration `0041_refresh_templates_yaml_columns_tests` replaces unedited copies of all 16 dbt YAML templates.
+  - An edited copy keeps rendering as before: the old names, every test, every description. There is no warning.
+  - Studio-stored templates need the same update.
+
+### dbt import
+
+No change. An imported project's datavault4dbt variables were already kept in the generated `dbt_project.yml`.
+They now also name the YAML columns, so its generated YAML matches its own.
+
+**Studio:**
+- Project settings (dbt):
+  - "Generated tests": one switch per key of `output.tests`, grouped by column kind, all on by default. Store only
+    the keys turned off; disable the switches while `generate_tests` is off.
+  - "Default descriptions" (`default_descriptions`).
+- Template editor: document `data_tests`, `generated_tests`, `dv_columns` and `default_descriptions` with the
+  template variables, and that custom YAML templates should use `data_tests(...)` rather than test lists of their
+  own.
+- Generated output preview: Satellite v1, PIT, record-tracking Satellite and reference Hub YAML files change for
+  every project. The column names in all YAML files change for projects with datavault4dbt alias variables.

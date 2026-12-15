@@ -1,31 +1,59 @@
 [# Satellite V1 (Load End Date View) YAML Schema Template #]
 [# v1_name: the view's model name, as its SQL file is named #]
+[# Its columns as datavault4dbt's sat_v1 writes them: the payload only with v1_include_payload, #]
+[# the load end date as v1_ledts_alias (else the variable) names it, the is-current flag only with v1_add_is_current_flag #]
+[# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
+[# default_descriptions: describe what has no stored description #]
 version: 2
 
 models:
   - name: [[ v1_name ]]
-    description: [[ (description or ((satellite_type | title) ~ " satellite v1 (with load_end_date) for " ~ parent_entity)) | yaml_quote ]]
+[% if description or default_descriptions %]
+    description: [[ (description or ((satellite_type | title) ~ " satellite v1 (with load end dates) for " ~ parent_entity)) | yaml_quote ]]
+[% endif %]
     config:
       tags: [[ model_tags(['satellite', 'v1', 'raw_vault', (group | technical_name) if group else none]) ]]
     columns:
 [% if parent_hashkey %]
       - name: [[ parent_hashkey ]]
+[% if default_descriptions %]
         description: "Parent entity hash key"
+[% endif %]
 [% elif parent_business_keys %]
   [% for ref_key in parent_business_keys %]
       - name: [[ ref_key | yaml_scalar ]]
+[% if default_descriptions %]
         description: "Parent reference key"
+[% endif %]
   [% endfor %]
 [% endif %]
       - name: [[ hashdiff_name ]]
+[% if default_descriptions %]
         description: "Hash diff for change detection"
+[% endif %]
+[% if v1_include_payload is not false %]
 [% for column in columns %]
       - name: [[ (column.target_column_name if column.target_column_name else column.source_column) | yaml_scalar ]]
+[% if column.description or column.source_description or default_descriptions %]
         description: [[ (column.description or column.source_description or "Payload column") | yaml_quote ]]
+[% endif %]
 [% endfor %]
-      - name: ldts
+[% endif %]
+      - name: [[ dv_columns.ldts ]]
+[% if default_descriptions %]
         description: "Load date timestamp"
-      - name: load_end_date
+[% endif %]
+      - name: [[ dv_columns.rsrc ]]
+[% if default_descriptions %]
+        description: "Record source"
+[% endif %]
+      - name: [[ v1_ledts_alias or dv_columns.ledts ]]
+[% if default_descriptions %]
         description: "Load end date (when this version was superseded)"
-      - name: is_current
+[% endif %]
+[% if v1_add_is_current_flag is not false %]
+      - name: [[ dv_columns.is_current ]]
+[% if default_descriptions %]
         description: "Flag indicating if this is the current version"
+[% endif %]
+[% endif %]

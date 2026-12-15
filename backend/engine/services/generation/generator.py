@@ -37,6 +37,7 @@ from .report import GenerationReport
 from .snapshot_logic import COMPONENT_INTERVALS, log_logic, trigger_column
 from .template_resolver import TemplateResolver
 from .vars_block import render_vars_block
+from .yaml_columns import DatavaultColumns
 
 if TYPE_CHECKING:
     from jinja2 import Template
@@ -695,6 +696,13 @@ class DbtProjectGenerator:
             **model_config.context(),
             "generate_tests": self._generate_tests,
             "test_arguments": self.config.test_arguments,
+            # What the YAML names, describes and tests (spec D54-D56)
+            "generated_tests": self.config.tests,
+            # The variables dbt runs with: a kept dbt_project.yml's
+            "dv_columns": DatavaultColumns.from_vars(
+                {**self.config.global_vars, **self.config.existing_variables}
+            ),
+            "default_descriptions": self.config.default_descriptions,
         }
         sql_content = yaml_content = None
         if sql_template is not None:

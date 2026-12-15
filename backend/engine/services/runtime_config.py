@@ -134,6 +134,12 @@ class EngineRuntimeConfig:
     source_columns: str = "all"
     # Where generated tests' arguments go: top_level or nested (arguments:)
     test_arguments: str = "top_level"
+    # Which generated tests are on ("hash_key_not_null": False, ...; spec
+    # D56): tests left out are, generate_tests turns all off
+    tests: dict[str, bool] = field(default_factory=dict, hash=False)
+    # Whether YAML describes models and columns without a stored description
+    # with a generic text (spec D55)
+    default_descriptions: bool = True
     # Whether a dbt project's model file building what TurboVault generates
     # (in another format) is kept rather than replaced (spec D53)
     keep_unchanged_files: bool = False
@@ -266,6 +272,8 @@ class EngineRuntimeConfig:
             model_yaml=dict(config.output.model_yaml),
             source_columns=config.output.source_columns,
             test_arguments=config.output.test_arguments,
+            tests={str(key): on for key, on in config.output.tests.items()},
+            default_descriptions=config.output.default_descriptions,
             keep_unchanged_files=config.output.keep_unchanged_files,
             generate_dbml=config.output.generate_dbml,
             sqlmesh_dialect=sm.dialect,
