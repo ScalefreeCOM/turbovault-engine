@@ -12,19 +12,19 @@ section is completed when the Engine change lands).
 
 | # | Change | Status | Studio work |
 |---|--------|--------|-------------|
-| 1 | [Stage hashes as the entities define them; multi-active tables; kept hash columns](#1-stage-hashes-as-the-entities-define-them-multi-active-tables-kept-hash-columns) | Merged (PR #262) | Fields on source tables, Satellite columns and reference table assignments (migration 0034); stage template refreshed (0035); copy for six import and two validation codes |
-| 2 | [Model YAML the dbt project keeps](#2-model-yaml-the-dbt-project-keeps) | Merged (PR #264) | An import option (`keep_model_yaml`); copy for two import codes |
-| 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | Merged (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
-| 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | Merged (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
-| 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | Merged (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
-| 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | Merged (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
+| 1 | [Stage hashes as the entities define them; multi-active tables; kept hash columns](#1-stage-hashes-as-the-entities-define-them-multi-active-tables-kept-hash-columns) | Released in 0.28.0 (PR #262) | Fields on source tables, Satellite columns and reference table assignments (migration 0034); stage template refreshed (0035); copy for six import and two validation codes |
+| 2 | [Model YAML the dbt project keeps](#2-model-yaml-the-dbt-project-keeps) | Released in 0.28.0 (PR #264) | An import option (`keep_model_yaml`); copy for two import codes |
+| 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | Released in 0.28.0 (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
+| 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | Released in 0.28.0 (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
+| 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | Released in 0.28.0 (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
+| 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | Released in 0.28.0 (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
 | 7 | [YAML column names from the project's variables; default descriptions; single tests off](#7-yaml-column-names-from-the-projects-variables-default-descriptions-single-tests-off) | In review (PR #267) | Two settings (`tests`, `default_descriptions`); templates refreshed (0041); generated model YAML changes for every project (Satellite v1, PIT, record-tracking Satellite, reference Hub); template helpers |
 
 ---
 
 ## 1. Stage hashes as the entities define them; multi-active tables; kept hash columns
 
-**Status:** Merged (PR #262). Background: spec D38–D45 in
+**Status:** Released in 0.28.0 (PR #262). Background: spec D38–D45 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 ### Data model (migration `0034_stage_fidelity`)
@@ -105,7 +105,7 @@ names, and a name that isn't a satellite column goes to `include_other` / `exclu
 
 ## 2. Model YAML the dbt project keeps
 
-**Status:** Merged (PR #264). Background: spec D46 and §9.8 in
+**Status:** Released in 0.28.0 (PR #264). Background: spec D46 and §9.8 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 dbt projects often describe their models in shared YAML files (a folder's `_models.yml`). TurboVault writing its
@@ -138,7 +138,7 @@ Model outputs are replaced wholesale on import, so `generate_yaml` is set (or em
 
 ## 3. `config()` values the model computes
 
-**Status:** Merged (PR #264). Background: spec D47 and §9.8.
+**Status:** Released in 0.28.0 (PR #264). Background: spec D47 and §9.8.
 
 A model may compute a `config()` value: `post_hook=my_macro(flag=false)`, `enabled=var('load_x')`. dbt's manifest
 records such a value as text, indistinguishable from a string; written back as a string, a hook would run the
@@ -171,7 +171,7 @@ model did.
 
 ## 4. Sources as the dbt project declares them
 
-**Status:** Merged (PR #264). Background: spec D48 and §9.8.
+**Status:** Released in 0.28.0 (PR #264). Background: spec D48 and §9.8.
 
 TurboVault writes the sources files of the dbt projects it generates. An imported project's sources now come back
 the way the project declared them: the source's name as written, its file, the warehouse table of each table,
@@ -252,7 +252,7 @@ half the project's source tables list columns; `--apply-settings` writes it to `
 
 ## 5. Quoted payload names; relationships tests
 
-**Status:** Merged (PR #265). Background: spec D49 and D34 in
+**Status:** Released in 0.28.0 (PR #265). Background: spec D49 and D34 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md); "Tests" in
 [`06_dbt_generation.md`](06_dbt_generation.md).
 
@@ -325,7 +325,7 @@ suggestion); `--apply-settings` writes it to `output.test_arguments`.
 
 ## 6. Project macros, tested hash keys, snapshot controls in dbt, kept files
 
-**Status:** Merged (PR #266). Background: spec D50–D53 in
+**Status:** Released in 0.28.0 (PR #266). Background: spec D50–D53 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
 
 Five changes, from the first customer project imported: how the dbt import treats a project's own macros, a
