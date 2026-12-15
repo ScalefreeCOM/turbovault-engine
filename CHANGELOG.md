@@ -5,6 +5,36 @@ All notable changes to TurboVault Engine will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.27.0...turbovault-engine-v0.28.0) (2026-12-15)
+
+
+### Features
+
+* **generation:** a source table's multi-active setting; write every multi-active key and the parent's hash key ([c26551f](https://github.com/ScalefreeCOM/turbovault-engine/commit/c26551fd807803b081def3a77b269496d110aaf8))
+* **generation:** keep_unchanged_files keeps model files TurboVault would only reformat ([0193249](https://github.com/ScalefreeCOM/turbovault-engine/commit/0193249a30a62257b77feab2d4926ad99acf0394))
+* **generation:** quoted payload names in standard Satellites (payload_quoting) ([c3c521b](https://github.com/ScalefreeCOM/turbovault-engine/commit/c3c521bf260b61f92cfe87fb38ce1d9774966a54))
+* **generation:** relationships tests on Links and Satellites ([c3c521b](https://github.com/ScalefreeCOM/turbovault-engine/commit/c3c521bf260b61f92cfe87fb38ce1d9774966a54))
+* **generation:** source_columns setting ([ad38ae8](https://github.com/ScalefreeCOM/turbovault-engine/commit/ad38ae8555c692d8f9ebb760c418491204ac9ceb))
+* **generation:** test_arguments setting (top-level or under arguments:) ([c3c521b](https://github.com/ScalefreeCOM/turbovault-engine/commit/c3c521bf260b61f92cfe87fb38ce1d9774966a54))
+* **import:** a relationships test wins over a Link's or Satellite's hash key name ([0193249](https://github.com/ScalefreeCOM/turbovault-engine/commit/0193249a30a62257b77feab2d4926ad99acf0394))
+* **import:** compute stage hashes from the entities, keep the order a stage hashes Link Hubs and hash diffs in ([c26551f](https://github.com/ScalefreeCOM/turbovault-engine/commit/c26551fd807803b081def3a77b269496d110aaf8))
+* **import:** keep stage hash columns that other dbt models read ([c26551f](https://github.com/ScalefreeCOM/turbovault-engine/commit/c26551fd807803b081def3a77b269496d110aaf8))
+* **import:** keep the dbt project's own model YAML (keep_model_yaml) ([ad38ae8](https://github.com/ScalefreeCOM/turbovault-engine/commit/ad38ae8555c692d8f9ebb760c418491204ac9ceb))
+* **import:** keep the dbt project's sources: names, files, identifier, freshness and other properties, tests ([ad38ae8](https://github.com/ScalefreeCOM/turbovault-engine/commit/ad38ae8555c692d8f9ebb760c418491204ac9ceb))
+* **import:** snapshot controls whose v0 model the dbt project maintains; PITs reading v1 views ([0193249](https://github.com/ScalefreeCOM/turbovault-engine/commit/0193249a30a62257b77feab2d4926ad99acf0394))
+
+
+### Bug Fixes
+
+* **generation:** a satellite's stage computes its parent hash key ([c26551f](https://github.com/ScalefreeCOM/turbovault-engine/commit/c26551fd807803b081def3a77b269496d110aaf8))
+* **generation:** no invented source table description, no empty columns list in sources.yml ([ad38ae8](https://github.com/ScalefreeCOM/turbovault-engine/commit/ad38ae8555c692d8f9ebb760c418491204ac9ceb))
+* **import:** a kept model YAML file's tags aren't stored as the model's own ([0193249](https://github.com/ScalefreeCOM/turbovault-engine/commit/0193249a30a62257b77feab2d4926ad99acf0394))
+* **import:** a macro argument left out or passed as none takes datavault4dbt's default ([c26551f](https://github.com/ScalefreeCOM/turbovault-engine/commit/c26551fd807803b081def3a77b269496d110aaf8))
+* **import:** column names in identifier quotes are the columns without the quotes ([c3c521b](https://github.com/ScalefreeCOM/turbovault-engine/commit/c3c521bf260b61f92cfe87fb38ce1d9774966a54))
+* **import:** config() values that call a macro are written back as Jinja ([ad38ae8](https://github.com/ScalefreeCOM/turbovault-engine/commit/ad38ae8555c692d8f9ebb760c418491204ac9ceb))
+* **import:** only project macros reaching an entity macro are rendered; unread models reported per macro ([0193249](https://github.com/ScalefreeCOM/turbovault-engine/commit/0193249a30a62257b77feab2d4926ad99acf0394))
+* **import:** reference tables include or exclude a satellite's hash diff, load end date and is-current columns ([c26551f](https://github.com/ScalefreeCOM/turbovault-engine/commit/c26551fd807803b081def3a77b269496d110aaf8))
+
 ## [0.27.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.26.0...turbovault-engine-v0.27.0) (2026-12-07)
 
 
