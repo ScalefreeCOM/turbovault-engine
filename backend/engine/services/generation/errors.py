@@ -144,6 +144,7 @@ class Code:
     RENDER_PROJECT_FILES_KEPT = "render.project_files_kept"
     RENDER_PROJECT_NEEDS_PACKAGE = "render.project_needs_package"
     RENDER_PROJECT_NEEDS_VARS = "render.project_needs_vars"
+    RENDER_PROJECT_MATERIALIZATION_DIFFERS = "render.project_materialization_differs"
     RENDER_UNSAFE_PATH = "render.unsafe_path"
 
     # Write stage

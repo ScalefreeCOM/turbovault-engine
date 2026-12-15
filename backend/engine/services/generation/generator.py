@@ -31,7 +31,7 @@ from .folder_config import (
     main_source_system,
     relative_yaml_path,
 )
-from .model_config import LayerDefaults, ModelConfig
+from .model_config import KeptFolderMaterialization, LayerDefaults, ModelConfig
 from .profiles_yml import LiteralSecretError, render_profiles_yml
 from .report import GenerationReport
 from .snapshot_logic import COMPONENT_INTERVALS, log_logic, trigger_column
@@ -108,6 +108,13 @@ _OUTDATED_TEMPLATE_HINT = (
     "`python manage.py populate_templates --overwrite` refreshes the workspace's "
     "copies (and replaces their customizations)."
 )
+
+
+def _listed(names: list[str], limit: int = 5) -> str:
+    """Up to *limit* names, then how many more."""
+    shown = ", ".join(f"'{name}'" for name in names[:limit])
+    rest = len(names) - limit
+    return f"{shown} and {rest} more" if rest > 0 else shown
 
 
 def _file_name_error(model_name: str) -> str | None:
@@ -285,6 +292,12 @@ class DbtProjectGenerator:
         self.folder_config = self.config.folder_config
         self._has_prestages = False
         self._generate_tests = True
+        # Models whose kept dbt_project.yml's folders give another
+        # materialization than their layer's (spec D57):
+        # (layer, folders' value) -> folder setting it -> model names
+        self._kept_folder_differences: dict[
+            tuple[str, str | None], dict[str, list[str]]
+        ] = {}
         # The source system of each Hub and Link, by (type, name): what
         # [[ source_system ]] stands for in their folders and their
         # satellites', PITs' and reference tables'
@@ -424,6 +437,10 @@ class DbtProjectGenerator:
 
             # 10. Generate snapshot control models
             self._generate_snapshot_controls(project_export.snapshot_controls)
+
+            # 10b. Models a kept dbt_project.yml builds otherwise than their
+            # layer says
+            self._report_kept_folder_materializations()
 
             # 11. Post-generation validation: check for missing YAML files
             self.report.validate_yaml_files()
@@ -587,6 +604,18 @@ class DbtProjectGenerator:
         layer_defaults = (
             None if governing == layer or imported else self._layer_defaults(layer)
         )
+        kept_folder = None
+        if imported and not self.config.write_project_files:
+            # A kept dbt_project.yml's folders decide (spec D57)
+            materialized, setting_folder = project_yml.folder_setting(
+                self.config.dbt_project_models, folder, "materialized"
+            )
+            kept_folder = KeptFolderMaterialization(
+                layer,
+                materialized,
+                # Where to set one: the folder that does, else the model's
+                setting_folder if materialized is not None else folder,
+            )
         inherited = None
         if not self.config.use_model_folders and self.config.dbt_project_models:
             original = (
@@ -600,6 +629,7 @@ class DbtProjectGenerator:
             layer_defaults,
             default_tags=self.config.add_default_tags,
             inherited=inherited,
+            kept_folder=kept_folder,
         )
 
     def _original_folder_settings(
@@ -712,6 +742,7 @@ class DbtProjectGenerator:
             )
             write_sql_file(path, sql_content)
             self.report.add_file(path, entity_type, model_name, "sql")
+            self._note_kept_folder(model_name, model_config)
         if yaml_template is not None and not self._yaml_wanted(
             kind, model_config.output
         ):
@@ -727,6 +758,55 @@ class DbtProjectGenerator:
             entity_type, model_name, model_config, sql_content, yaml_content, references
         )
         return sql_content
+
+    def _note_kept_folder(self, model_name: str, model_config: ModelConfig) -> None:
+        """Note a model whose materialization a kept dbt_project.yml's folders
+        decide, where they give another than its layer's (spec D57).
+
+        Its config() sets none (a stored or model-specific one wins anyway);
+        a folder setting none makes dbt build a view. A value dbt computes
+        (Jinja) isn't compared.
+        """
+        kept = model_config.kept_folder
+        if kept is None or not model_config.config_used or model_config.materialized:
+            return
+        expected = getattr(self.config, f"{kept.layer}_materialization", None)
+        given = None if kept.materialized is None else str(kept.materialized)
+        if not expected or (given is not None and "{{" in given):
+            return
+        if (given or "view") == expected:
+            return
+        by_folder = self._kept_folder_differences.setdefault((kept.layer, given), {})
+        by_folder.setdefault(kept.folder, []).append(model_name)
+
+    def _report_kept_folder_materializations(self) -> None:
+        """One warning per layer and materialization the kept dbt_project.yml
+        gives instead of the layer's (spec D57)."""
+        for (layer, given), by_folder in self._kept_folder_differences.items():
+            expected = getattr(self.config, f"{layer}_materialization")
+            models = [name for names in by_folder.values() for name in names]
+            folders = sorted(by_folder)
+            built = given or "view"
+            reason = (
+                f"{_listed(folders)} set{'s' if len(folders) == 1 else ''} "
+                f"+materialized: {given}"
+                if given
+                else f"no folder sets +materialized ({_listed(folders)})"
+            )
+            self.report.add_warning(
+                entity_type="project",
+                entity_name="dbt_project.yml",
+                message=(
+                    f"dbt builds {len(models)} {layer} model"
+                    f"{'s' if len(models) != 1 else ''} as {built}, not "
+                    f"{expected}: the dbt project's dbt_project.yml decides, and "
+                    f"{reason}. TurboVault leaves it to the folders "
+                    f"({layer}_materialization: {expected}). Models: "
+                    f"{_listed(models)}. Set +materialized: {expected} there, or "
+                    f"{layer}_materialization to {built}."
+                ),
+                code="PRJ_004",
+            )
 
     def _yaml_wanted(self, kind: str, output: ModelOutputDef | None) -> bool:
         """Whether a model gets its YAML file: its own setting, else the
@@ -826,8 +906,8 @@ class DbtProjectGenerator:
             message=(
                 "dbt_project.yml and packages.yml aren't written: the folder "
                 "holds a dbt project whose files TurboVault didn't write. Its "
-                "folder settings apply; a model carries its layer's schema and "
-                "materialization in its config() where they give it none. "
+                "folder settings apply; a model in a folder they don't configure "
+                "carries its layer's schema and materialization in its config(). "
                 "Generate with --write-project-files to replace them."
             ),
             code="PRJ_001",

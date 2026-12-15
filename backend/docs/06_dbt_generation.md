@@ -145,6 +145,14 @@ SQL of its own. A first generation into an imported dbt project then rewrites
 only the files whose models change. The report counts the kept files
 (`write.files_kept_unchanged`).
 
+The dbt project's own `dbt_project.yml` stays, and its folder settings apply to
+the models in the folders it configures. Where they build a model otherwise
+than its layer's materialization setting says (another value, or none, which
+makes dbt build a view) and the model's `config()` sets none of its own,
+generation warns `render.project_materialization_differs`, once per layer and
+value, naming the folders and models (spec D57). Set `+materialized` on the
+folders, or change the layer setting.
+
 ## Tests
 
 With `output.generate_tests` on (the default), each model's YAML file tests it:

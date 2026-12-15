@@ -459,3 +459,28 @@ def covers(models_block: Mapping[str, Any] | None, folder: str) -> bool:
     parts = list(PurePosixPath(folder).parts[1:])
     found = folder_settings(models_block, ["project", *parts, "model"])
     return bool(found.values or found.tags)
+
+
+def folder_setting(
+    models_block: Mapping[str, Any] | None, folder: str, key: str
+) -> tuple[Any, str]:
+    """One setting the models: block gives a model in ``folder``, and the
+    folder that sets it.
+
+    ``folder`` is relative to the dbt project (``models/raw_vault/hubs``). The
+    most specific value wins; the block's own level sets it for the model path
+    (``models``). Without one: None and the model path.
+    """
+    parts = list(PurePosixPath(folder).parts)
+    value: Any = None
+    where = parts[0] if parts else ""
+    level: Any = models_block or {}
+    for depth in range(len(parts)):
+        if not isinstance(level, Mapping):
+            break
+        for name, item in level.items():
+            if _is_setting(str(name), item) and settings_key(str(name)) == key:
+                value, where = item, "/".join(parts[: depth + 1])
+        if depth + 1 < len(parts):
+            level = level.get(parts[depth + 1])
+    return value, where

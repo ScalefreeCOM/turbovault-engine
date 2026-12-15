@@ -19,6 +19,7 @@ section is completed when the Engine change lands).
 | 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | Released in 0.28.0 (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
 | 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | Released in 0.28.0 (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
 | 7 | [YAML column names from the project's variables; default descriptions; single tests off](#7-yaml-column-names-from-the-projects-variables-default-descriptions-single-tests-off) | In review (PR #267) | Two settings (`tests`, `default_descriptions`); templates refreshed (0041); generated model YAML changes for every project (Satellite v1, PIT, record-tracking Satellite, reference Hub); template helpers |
+| 8 | [Folder materializations of a kept `dbt_project.yml`](#8-folder-materializations-of-a-kept-dbt_projectyml) | Planned | Copy for one generation code |
 
 ---
 
@@ -529,3 +530,39 @@ They now also name the YAML columns, so its generated YAML matches its own.
   own.
 - Generated output preview: Satellite v1, PIT, record-tracking Satellite and reference Hub YAML files change for
   every project. The column names in all YAML files change for projects with datavault4dbt alias variables.
+
+---
+
+## 8. Folder materializations of a kept `dbt_project.yml`
+
+**Status:** Planned (committed locally). Background: spec D57 in
+[`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md); "Generating into an existing dbt
+project" in [`06_dbt_generation.md`](06_dbt_generation.md).
+
+Generating into an existing dbt project (Studio's delivery generates into a copy of the repository), TurboVault keeps
+the project's `dbt_project.yml`. A model in a folder that file configures takes the folder's settings instead of its
+layer's. Nothing said so when the folders build a model otherwise than TurboVault's layer setting says: the first
+customer project's stages would have become tables, and its snapshot control logic model a view.
+
+No data model change, no setting, no change to the generated files.
+
+### Generation (new code, warning)
+
+- `render.project_materialization_differs` (legacy code `PRJ_004`): models whose `config()` sets no
+  materialization, in folders the kept `dbt_project.yml` configures, get another materialization there than their
+  layer's setting (`staging_materialization`, `raw_vault_materialization`, `business_vault_materialization`,
+  `control_materialization`), or none (dbt builds a view).
+  - One per layer and value. The message names the folders that set the value (else the models' folders), the
+    number of models, up to 5 names, and the fix: set `+materialized` on those folders, or change the layer setting.
+  - A value dbt computes (`"{{ ... }}"`) isn't compared.
+  - Only when the `dbt_project.yml` is kept (`render.project_files_kept`); a project TurboVault writes the file for
+    never gets it.
+  - Entity: `project` / `dbt_project.yml`, like `render.project_needs_vars`.
+- `render.project_files_kept`'s message is more precise: a model in a folder the `dbt_project.yml` doesn't configure
+  carries its layer's schema and materialization in `config()`. Before it said "where they give it none", but a folder
+  with any setting counts as configured.
+
+**Studio:**
+- Copy for `render.project_materialization_differs`. In the delivery review it matters: it means tables become views
+  (or the other way round) at the next `dbt run`.
+

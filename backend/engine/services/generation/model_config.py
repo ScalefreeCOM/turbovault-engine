@@ -38,6 +38,19 @@ class LayerDefaults:
     schema: str | None
 
 
+@dataclass(frozen=True)
+class KeptFolderMaterialization:
+    """What an existing dbt project's kept ``dbt_project.yml`` gives a model's
+    folder, where its settings apply instead of the layer's (spec D57)."""
+
+    # The model's layer (staging, raw_vault, business_vault, control)
+    layer: str
+    # The folders' +materialized; None: none sets one (dbt builds a view)
+    materialized: Any
+    # The folder that sets it, else the model's folder
+    folder: str
+
+
 def jinja_literal(value: Any) -> str:
     """*value* as a literal of dbt's Jinja, for a ``config()`` argument.
 
@@ -107,9 +120,12 @@ class ModelConfig:
         *,
         default_tags: bool = True,
         inherited: Any = None,
+        kept_folder: KeptFolderMaterialization | None = None,
     ) -> None:
         self.output = output
         self.layer = layer
+        # Set where a kept dbt_project.yml's folder decides the materialization
+        self.kept_folder = kept_folder
         # Settings the model's original folder gave it, which its folder in
         # TurboVault's structure doesn't (project_yml.Settings): the model
         # keeps them in its config(), below its template's and its own
@@ -118,6 +134,8 @@ class ModelConfig:
         self.default_tags = default_tags
         self.config_used = False
         self.tags_used = False
+        # The materialization the rendered config() block sets, if any
+        self.materialized: Any = None
 
     @property
     def needs_config(self) -> bool:
@@ -194,7 +212,9 @@ class ModelConfig:
 
     def __call__(self, **defaults: Any) -> Markup:
         self.config_used = True
-        return Markup(config_block(self.settings(**defaults)))
+        settings = self.settings(**defaults)
+        self.materialized = settings.get("materialized")
+        return Markup(config_block(settings))
 
     def tags(self, defaults: Sequence[Any] | None = None) -> Markup:
         """The model's tags as a YAML flow sequence: the template's (unless

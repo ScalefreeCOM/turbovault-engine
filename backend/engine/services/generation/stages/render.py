@@ -314,8 +314,8 @@ _LEGACY_ERROR_CODE_MAP: dict[str, str] = {
 
 # Legacy warning codes surfaced as warnings: YML_001 ("SQL but no YAML"),
 # TPL_003 (a stage template that predates pre-stages), PST_001 (a pre-stage
-# the dbt project must contain) and PST_002 (a snapshot control's v0 model it
-# must contain).
+# the dbt project must contain), PST_002 (a snapshot control's v0 model it
+# must contain) and PRJ_00x (what a kept dbt_project.yml / packages.yml lacks).
 _LEGACY_WARNING_CODE_MAP: dict[str, str] = {
     "YML_001": Code.RENDER_TEMPLATE_NOT_FOUND,
     "TPL_003": Code.RENDER_TEMPLATE_OUTDATED,
@@ -323,6 +323,7 @@ _LEGACY_WARNING_CODE_MAP: dict[str, str] = {
     "PST_002": Code.RENDER_SNAPSHOT_V0_MAINTAINED_IN_DBT,
     "PRJ_002": Code.RENDER_PROJECT_NEEDS_PACKAGE,
     "PRJ_003": Code.RENDER_PROJECT_NEEDS_VARS,
+    "PRJ_004": Code.RENDER_PROJECT_MATERIALIZATION_DIFFERS,
 }
 # Legacy notes surfaced as infos with a code of their own.
 _LEGACY_INFO_CODE_MAP: dict[str, str] = {
