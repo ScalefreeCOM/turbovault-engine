@@ -19,7 +19,7 @@ section is completed when the Engine change lands).
 | 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | Released in 0.28.0 (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
 | 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | Released in 0.28.0 (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
 | 7 | [YAML column names from the project's variables; default descriptions; single tests off](#7-yaml-column-names-from-the-projects-variables-default-descriptions-single-tests-off) | In review (PR #267) | Two settings (`tests`, `default_descriptions`); templates refreshed (0041); generated model YAML changes for every project (Satellite v1, PIT, record-tracking Satellite, reference Hub); template helpers |
-| 8 | [Folder materializations of a kept `dbt_project.yml`](#8-folder-materializations-of-a-kept-dbt_projectyml) | Planned | Copy for one generation code |
+| 8 | [Folder materializations of a kept `dbt_project.yml`](#8-folder-materializations-of-a-kept-dbt_projectyml) | In review (PR #267) | Copy for one generation code |
 
 ---
 
@@ -535,7 +535,7 @@ They now also name the YAML columns, so its generated YAML matches its own.
 
 ## 8. Folder materializations of a kept `dbt_project.yml`
 
-**Status:** Planned (committed locally). Background: spec D57 in
+**Status:** In review (PR #267). Background: spec D57 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md); "Generating into an existing dbt
 project" in [`06_dbt_generation.md`](06_dbt_generation.md).
 
