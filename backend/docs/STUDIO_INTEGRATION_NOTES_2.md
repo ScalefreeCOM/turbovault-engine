@@ -16,7 +16,7 @@ section is completed when the Engine change lands).
 | 2 | [Model YAML the dbt project keeps](#2-model-yaml-the-dbt-project-keeps) | Merged (PR #264) | An import option (`keep_model_yaml`); copy for two import codes |
 | 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | Merged (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
 | 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | Merged (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
-| 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | In review | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
+| 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | In review (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
 
 ---
 
@@ -250,7 +250,7 @@ half the project's source tables list columns; `--apply-settings` writes it to `
 
 ## 5. Quoted payload names; relationships tests
 
-**Status:** In review. Background: spec D49 and D34 in
+**Status:** In review (PR #265). Background: spec D49 and D34 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md); "Tests" in
 [`06_dbt_generation.md`](06_dbt_generation.md).
 
