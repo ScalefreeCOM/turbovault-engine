@@ -87,21 +87,75 @@ def _normalized_folder(folder: str) -> str:
     )
 
 
+# A call of a package macro: ``datavault4dbt.hub(``, ``automate_dv.hub (``
+_PACKAGE_CALL = re.compile(
+    r"\b(" + "|".join(map(re.escape, CAPTURED_PACKAGES)) + r")\s*\.\s*(\w+)\s*\("
+)
+
+
 def _calls_package(sql: str) -> bool:
-    return any(f"{package}." in sql for package in CAPTURED_PACKAGES)
+    """Whether the code calls a macro of a Data Vault package.
+
+    A ``var('datavault4dbt.ldts_alias')`` names a package but calls nothing.
+    """
+    return _PACKAGE_CALL.search(sql) is not None
+
+
+def _calls_entity_macro(sql: str) -> bool:
+    """Whether the code calls a Data Vault macro the import reads or reports.
+
+    datavault4dbt's entity macros (and the ones it doesn't map), and any macro
+    of the other packages. datavault4dbt's helpers (``is_list``,
+    ``escape_column_names``, ...) build no entity (spec D50).
+    """
+    return any(
+        package != "datavault4dbt"
+        or macro in ENTITY_MACROS
+        or macro in UNSUPPORTED_MACROS
+        for package, macro in _PACKAGE_CALL.findall(sql)
+    )
+
+
+def _calls_macro(sql: str, name: str) -> bool:
+    return re.search(rf"(?<![\w.]){re.escape(name)}\s*\(", sql) is not None
 
 
 def _wrapper_macros(macros: dict[str, str]) -> dict[str, str]:
-    """The project's macros that call a Data Vault package (wrappers).
+    """The project's macros that reach a Data Vault entity macro (wrappers).
 
-    Only macro definitions: generic tests, materializations and docs blocks
-    aren't loaded into the sandbox.
+    Directly, or through other project macros (spec D50). A macro that only
+    calls datavault4dbt's helpers is no wrapper: a model calling it builds no
+    entity, so it isn't rendered. Only macro definitions: generic tests,
+    materializations and docs blocks aren't loaded into the sandbox.
     """
-    return {
-        name: sql
-        for name, sql in macros.items()
-        if _MACRO_DEFINITION.match(sql) and _calls_package(sql)
+    definitions = {
+        name: sql for name, sql in macros.items() if _MACRO_DEFINITION.match(sql)
     }
+    wrappers = {name for name, sql in definitions.items() if _calls_entity_macro(sql)}
+    while True:
+        more = {
+            name
+            for name, sql in definitions.items()
+            if name not in wrappers
+            and any(_calls_macro(sql, wrapper) for wrapper in wrappers)
+        }
+        if not more:
+            break
+        wrappers |= more
+    return {name: definitions[name] for name in sorted(wrappers)}
+
+
+def _called_wrappers(code: str, wrappers: dict[str, str]) -> dict[str, str]:
+    """The wrappers the code calls, with the wrappers those call."""
+    called: dict[str, str] = {}
+    pending = [code]
+    while pending:
+        text = pending.pop()
+        for name, sql in wrappers.items():
+            if name not in called and _calls_macro(text, name):
+                called[name] = sql
+                pending.append(sql)
+    return called
 
 
 @dataclass
@@ -112,6 +166,9 @@ class DbtModel:
     node: dict[str, Any]
     capture: ModelCapture | None = None
     call: DvCall | None = None
+    # An issue already says why it isn't imported (render failed, macro
+    # unsupported)
+    reported: bool = False
 
     @property
     def name(self) -> str:
@@ -163,6 +220,7 @@ class ProjectIndex:
         # Models left out, by unique id: the folder that leaves them out, and
         # the Data Vault macro of those read before
         self.left_out: dict[str, str] = {}
+        self._own_versions: list[str] = []
         self.left_out_macros: dict[str, str | None] = {}
         self.by_name: dict[str, DbtModel] = {}
         # Nodes a ref() can name, by name: the root project's first.
@@ -194,7 +252,10 @@ class ProjectIndex:
         """Render every model of the root project and interpret its call."""
         artifacts = self.artifacts
         project_vars = artifacts.project_vars
-        wrappers = _wrapper_macros(artifacts.project_macros())
+        macros = artifacts.project_macros()
+        wrappers = _wrapper_macros(macros)
+        # The project's own versions of datavault4dbt's entity macros
+        self._own_versions = sorted(name for name in macros if name in ENTITY_MACROS)
         for unique_id, node in sorted(artifacts.models().items()):
             model = DbtModel(unique_id=unique_id, node=node)
             self.models[unique_id] = model
@@ -205,11 +266,7 @@ class ProjectIndex:
                 continue  # not read at all
             if node.get("language", "sql") == "sql":
                 raw_code = str(node.get("raw_code") or "")
-                called = {
-                    name: sql
-                    for name, sql in wrappers.items()
-                    if re.search(rf"\b{re.escape(name)}\s*\(", raw_code)
-                }
+                called = _called_wrappers(raw_code, wrappers)
                 # Rendered only with a Data Vault call written in it
                 if called or _calls_package(raw_code):
                     model.capture = capture_model(
@@ -246,7 +303,7 @@ class ProjectIndex:
         if model.call is not None and model.call.macro in BUSINESS_VAULT_KEPT:
             return
         capture = model.capture
-        if capture is not None and capture.error and not capture.package_calls:
+        if capture is not None and capture.error and model.reported:
             return
         self.left_out[model.unique_id] = folder
         self.left_out_macros[model.unique_id] = model.macro
@@ -261,7 +318,16 @@ class ProjectIndex:
         capture = model.capture
         assert capture is not None
         calls = capture.package_calls
-        if capture.error and not calls:
+        entity_calls = [
+            call
+            for call in calls
+            if call.package == "datavault4dbt" and call.macro in ENTITY_MACROS
+        ]
+        if capture.error and not entity_calls:
+            raw_code = str(model.node.get("raw_code") or "")
+            if any(_calls_macro(raw_code, name) for name in self._own_versions):
+                return  # reported with the project's own version (spec D50)
+            model.reported = True
             self._issue(
                 model,
                 "error",
@@ -274,11 +340,6 @@ class ProjectIndex:
                 ),
             )
             return
-        entity_calls = [
-            call
-            for call in calls
-            if call.package == "datavault4dbt" and call.macro in ENTITY_MACROS
-        ]
         if not entity_calls:
             unsupported = [
                 call
@@ -287,6 +348,7 @@ class ProjectIndex:
             ]
             if unsupported:
                 call = unsupported[0]
+                model.reported = True
                 self._issue(
                     model,
                     "error",

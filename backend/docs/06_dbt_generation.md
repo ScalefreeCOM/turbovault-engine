@@ -111,6 +111,10 @@ The `_v0` / `_v1` suffixes are the defaults of the `satellite_v0_naming` and
 reference (`sat_v0` of the v1 view, `sat_names` of PITs, `ref_satellites` of
 reference tables) follow them.
 
+A PIT lists the satellites' v0 models, or their v1 views when the PIT's
+`reads_satellite_v1` is set (a satellite without a v1 view keeps its v0
+model).
+
 To skip v1 generation:
 
 ```bash
@@ -123,6 +127,23 @@ set the satellite column's payload quoting (`brackets` on SQL Server and
 other T-SQL warehouses, `double_quotes` on most others, `backticks`), and the v0 model lists
 it as `- "[from]"`. The other models name it as it is; datavault4dbt quotes
 names itself there.
+
+## Snapshot controls maintained in the dbt project
+
+A snapshot control whose `v0_maintained_in_dbt` is set gets no v0 model: its
+dates come from a model of the dbt project (a calendar of its own), which the
+generated logic model (`control_snap_v1`) reads with `ref()`. Generation warns
+(`render.snapshot_control.v0_maintained_in_dbt`) unless the dbt project
+generated into has a model of that name; generate into that dbt project.
+
+## Generating into an existing dbt project
+
+With `output.keep_unchanged_files: true`, a model file the folder already has
+stays as it is where it builds what TurboVault generates: one call of the same
+datavault4dbt macro with the same parameters and the same `config()`, and no
+SQL of its own. A first generation into an imported dbt project then rewrites
+only the files whose models change. The report counts the kept files
+(`write.files_kept_unchanged`).
 
 ## Tests
 

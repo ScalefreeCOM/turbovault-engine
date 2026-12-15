@@ -102,6 +102,14 @@ class PIT(models.Model):
         help_text="Satellites included in this PIT structure",
     )
 
+    reads_satellite_v1 = models.BooleanField(
+        default=False,
+        help_text=(
+            "The PIT reads its satellites' v1 views (sat_names lists them), not "
+            "their v0 tables. A satellite without a v1 view is read as v0"
+        ),
+    )
+
     dimension_key_column_name = models.CharField(
         max_length=255,
         blank=True,

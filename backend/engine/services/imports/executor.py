@@ -2005,6 +2005,7 @@ class _Executor:
                 snapshot_end_date=_iso_date(d.end_date),
                 daily_snapshot_time=_iso_time(d.daily_time),
                 sdts_alias=d.sdts_alias,
+                v0_maintained_in_dbt=d.v0_maintained_in_dbt,
             ),
             create_values={"name": d.name},
             existing=existing,
@@ -2241,6 +2242,7 @@ class _Executor:
                     include_business_objects_before_appearance=(
                         d.include_business_objects_before_appearance
                     ),
+                    reads_satellite_v1=d.reads_satellite_v1,
                 ),
             },
         )

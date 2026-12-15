@@ -630,6 +630,7 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
             daily_time=ctrl.daily_time,
             sdts_alias=_optional(ctrl, "sdts_alias"),
             outputs=_outputs(ctrl),
+            v0_maintained_in_dbt=_given(ctrl, "v0_maintained_in_dbt"),
         )
         for pattern in ctrl.logic_patterns:
             sc.logic_rules.append(
@@ -695,6 +696,7 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
             include_business_objects_before_appearance=_given(
                 pit_def, "include_business_objects_before_appearance"
             ),
+            reads_satellite_v1=_given(pit_def, "reads_satellite_v1"),
             outputs=_outputs(pit_def),
         )
 

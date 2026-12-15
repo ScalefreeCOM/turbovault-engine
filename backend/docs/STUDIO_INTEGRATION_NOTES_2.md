@@ -16,7 +16,8 @@ section is completed when the Engine change lands).
 | 2 | [Model YAML the dbt project keeps](#2-model-yaml-the-dbt-project-keeps) | Merged (PR #264) | An import option (`keep_model_yaml`); copy for two import codes |
 | 3 | [`config()` values the model computes](#3-config-values-the-model-computes) | Merged (PR #264) | The expression marker in `ModelOutput.config` (display, editing) |
 | 4 | [Sources as the dbt project declares them](#4-sources-as-the-dbt-project-declares-them) | Merged (PR #264) | Fields on source systems, tables and columns (migration 0036); a setting (`source_columns`); stage template refreshed (0037); generated `sources.yml` changes for every project; copy for one validation code |
-| 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | In review (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
+| 5 | [Quoted payload names; relationships tests](#5-quoted-payload-names-relationships-tests) | Merged (PR #265) | A field on Satellite columns (migration 0038); a setting (`test_arguments`); templates refreshed (0039); generated Link and Satellite YAML changes for every project; copy for one validation code |
+| 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | In review (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
 
 ---
 
@@ -250,7 +251,7 @@ half the project's source tables list columns; `--apply-settings` writes it to `
 
 ## 5. Quoted payload names; relationships tests
 
-**Status:** In review (PR #265). Background: spec D49 and D34 in
+**Status:** Merged (PR #265). Background: spec D49 and D34 in
 [`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md); "Tests" in
 [`06_dbt_generation.md`](06_dbt_generation.md).
 
@@ -318,3 +319,113 @@ suggestion); `--apply-settings` writes it to `output.test_arguments`.
 - Template editor: document `relationships_test`, `test_arguments` and the `quote_identifier` filter with the
   template variables (`export_model_template_context`).
 - Generated output preview: Link and Satellite YAML files now carry relationships tests.
+
+---
+
+## 6. Project macros, tested hash keys, snapshot controls in dbt, kept files
+
+**Status:** In review (PR #266). Background: spec D50–D53 in
+[`07_dbt_project_import_specification.md`](07_dbt_project_import_specification.md).
+
+Five changes, from the first customer project imported: how the dbt import treats a project's own macros, a
+relationships test that contradicts a hash key's name, a snapshot control whose dates the dbt project builds
+itself, PITs reading satellites' v1 views, and generating into a dbt project without rewriting files TurboVault
+would only reformat.
+
+### Data model (migration `0040_snapshot_v0_in_dbt_pit_satellite_v1`)
+
+| Model | Field | Type | Meaning |
+|-------|-------|------|---------|
+| `SnapshotControlTable` | `v0_maintained_in_dbt` | boolean, default `false` | The control's v0 model (the snapshot dates) is a model of the dbt project, e.g. a calendar of its own. TurboVault doesn't generate it, only the logic model (v1) reading it with `ref()`. Its name is the control's `snapshot_control_v0` model output (`ModelOutput.model_name`); without one, `<name>_v0`. Start date, end date and daily time are unused then (the start date is no longer required for it). |
+| `PIT` | `reads_satellite_v1` | boolean, default `false` | The PIT lists its satellites' v1 views (load end dates) instead of their v0 models. A satellite without a v1 view (type without one, `create_v1_view` off, or the project setting off) is listed by its v0 model. |
+
+JSON export and import: `snapshot_controls[].v0_maintained_in_dbt`, `pits[].reads_satellite_v1`. A field left out
+of an imported JSON keeps the stored value. Export model (template context): `SnapshotControlDefinition.v0_maintained_in_dbt`,
+`PITDefinition.reads_satellite_v1`; `PITDefinition.satellite_models` holds the names the PIT lists (v1 or v0).
+Django admin: both fields in their entity's form.
+
+### Model output config: the empty-list marker
+
+`ModelOutput.config` may now hold a setting as an empty list where TurboVault's template writes the setting by
+default and the model must not have it. In use: a PIT's `{"post_hook": []}`, which leaves out the
+`datavault4dbt.clean_up_pit(...)` post-hook the PIT template writes. The dbt import stores it for a PIT whose
+dbt project gives it no post-hook. Generation drops the key from the `config()` block (only where the template has
+a default for it; elsewhere an empty list is written as it is).
+
+**Studio:** in the model output editor, show `post_hook: []` on a PIT as "no post-hook (TurboVault's clean-up
+hook left out)" rather than an empty value, and let the user remove it to get the default back.
+
+### Setting
+
+`output.keep_unchanged_files`: boolean, default `false`; runtime config `keep_unchanged_files`; dbt only.
+Generating into a folder that already has a model file, the file is kept where it builds what TurboVault generates
+in another format:
+- both files render to one call of the same datavault4dbt macro;
+- the same parameters, once `yaml_metadata` is resolved, the macro's defaults are applied and the notations
+  datavault4dbt accepts for one value are unified (a list of one, `source_models` as a name, list or mapping, hash
+  diffs, payloads, a stage's hashed and derived columns);
+- the same `config()` arguments (also `config({...})`);
+- no SQL of their own besides comments; a file using `is_incremental()` is always replaced.
+
+A kept file is recorded in `.turbovault/generated.json` with its own checksum, so later runs treat it as
+TurboVault's. The dbt import suggests the setting (`dbt.setting_suggested`) where the imported models' files
+weren't written by TurboVault; `--apply-settings` writes it to `output.keep_unchanged_files`. The write stage's
+progress events say `Kept <path>` (detail `{"path", "kept": true}`) for a kept file. A kept file has no
+`checksum` in the report's artifacts (like a write-once file that existed): it wasn't written.
+
+**Studio:** a project setting (dbt), "Keep files that only differ in format". Studio's delivery generates into a
+copy of the repository, so kept files simply don't show up in the delivery's diff.
+
+### Generation
+
+- **Snapshot control with `v0_maintained_in_dbt`:** only the logic model (`control_snap_v1`) is written, reading
+  the v0 model by its name. New warning `render.snapshot_control.v0_maintained_in_dbt` (PST_002): the dbt project
+  must contain the v0 model. Generating into an existing dbt project, only when it has no model, seed or
+  snapshot of that name (like `render.prestage.maintained_in_dbt`).
+- **PIT with `reads_satellite_v1`:** `sat_names` lists the v1 views (see above).
+- **PIT with `post_hook: []`:** no `clean_up_pit` post-hook.
+
+### Write (new code, info)
+
+- `write.files_kept_unchanged`: the model files kept with `keep_unchanged_files`, counted, up to 5 named;
+  `location.paths` lists all.
+
+### dbt import
+
+- **Project macros (D50).** A model calling a project macro is rendered only where the macro reaches a
+  datavault4dbt entity macro (directly or through other project macros); one calling only helpers
+  (`is_list`, `escape_column_names`) no longer fails with `dbt.model_render_failed`. Models among the Data Vault
+  that aren't imported are grouped: one `dbt.entity_not_datavault4dbt` (warning) per project macro, located at
+  the macro's file (`location.file`), naming up to 10 models ("and N more"). A project macro named like a
+  datavault4dbt entity macro (its own `eff_sat_v0`) gets one wherever it is called, with the suggestion to make
+  it a dispatch implementation (`<adapter>__<macro>`). Studio's issue list shows fewer but larger warnings.
+- **`dbt.macros_overridden`** (info) now tells dispatch implementations (which apply to the generated models)
+  from macros only named like datavault4dbt's (which don't); its suggestion only comes with the former.
+- **Relationships tests win over hash key names (D51).** New warning `dbt.relationships_test_contradicts`: a
+  Link's foreign hash key or a Satellite's parent hash key named like one Hub's hash key and tested as another's.
+  The test applies (the Link references the tested Hub with the column as its alias; the Satellite hangs on the
+  tested parent), unless the stage hashes another number of columns into it than the tested Hub has business
+  keys. `dbt.link_hub_ambiguous` and `dbt.reference_unresolved` messages may end with a suggested Hub
+  ("Probably 'X': the stage 'S' hashes the same columns into 'hk'").
+- **Snapshot control on the project's own dates (D52).** New warning `dbt.snapshot_v0_maintained_in_dbt`: a
+  `control_snap_v1` model reads a v0 model built without datavault4dbt. The control is created from the logic
+  model, with `v0_maintained_in_dbt` on. The PITs reading it are imported now (they were left out).
+- **PITs** listing their satellites' v1 views get `reads_satellite_v1`; a PIT without the clean-up post-hook
+  gets `post_hook: []`. A PIT whose hook names the logic model by a stored name (a renamed `control_snap_v1`)
+  no longer stores the hook as its own: generation writes that name anyway.
+- **Kept model YAML and tags (D53).** A model whose YAML file the project keeps (`keep_model_yaml`) stores only
+  the tags of its folder and `config()` call; before, the YAML file's tags were stored too and written into
+  `config()`. Fewer models get stored tags on re-import.
+- Suggests `keep_unchanged_files` (above).
+
+**Studio:**
+- Snapshot control form: a "v0 model maintained in the dbt project" checkbox; with it, show the v0 model name
+  (the `snapshot_control_v0` output) and grey out start date, end date and daily time.
+- PIT form: a "Lists the satellites' v1 views" checkbox.
+- Project settings (dbt): `keep_unchanged_files`.
+- Copy for `dbt.relationships_test_contradicts`, `dbt.snapshot_v0_maintained_in_dbt`,
+  `render.snapshot_control.v0_maintained_in_dbt` and `write.files_kept_unchanged`; updated meaning of
+  `dbt.entity_not_datavault4dbt` and `dbt.macros_overridden`.
+- Delivery: a project imported from dbt may have files the delivery doesn't touch where only the format
+  differed (with the setting on).
+

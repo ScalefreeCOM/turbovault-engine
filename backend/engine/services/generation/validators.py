@@ -948,8 +948,8 @@ def _validate_snapshot_control(
             code="SNAP_001",
         )
 
-    # Must have start date
-    if not snap_ctrl.start_date:
+    # Must have start date, unless the dbt project builds the dates (v0)
+    if not snap_ctrl.start_date and not snap_ctrl.v0_maintained_in_dbt:
         result.add_error(
             entity_type="snapshot_control",
             entity_name=snap_ctrl.name or "unknown",

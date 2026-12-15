@@ -119,6 +119,9 @@ class ModelCapture:
     unresolved: list[str] = field(default_factory=list)
     # Set when the model couldn't be rendered.
     error: str | None = None
+    # What the model renders to, the package calls rendering as nothing: its
+    # SQL of its own (and comments).
+    output: str = ""
 
     @property
     def package_calls(self) -> list[CapturedCall]:
@@ -231,6 +234,10 @@ def _context(
     recorder: _Recorder, project_vars: dict[str, Any], adapter_type: str
 ) -> dict[str, Any]:
     def config(*args: Any, **kwargs: Any) -> str:
+        # config({'materialized': 'view'}) is config(materialized='view')
+        for arg in args:
+            if isinstance(arg, dict):
+                kwargs = {**{str(key): value for key, value in arg.items()}, **kwargs}
         recorder.capture.config.update(
             {key: _plain(value) for key, value in kwargs.items()}
         )
@@ -317,7 +324,7 @@ def capture_model(
     if project_macros:
         source = "\n".join(project_macros.values()) + "\n" + source
     try:
-        environment.from_string(source).render(
+        recorder.capture.output = environment.from_string(source).render(
             _context(recorder, project_vars or {}, adapter_type)
         )
     except (

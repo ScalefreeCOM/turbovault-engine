@@ -56,12 +56,15 @@ def write_artifacts(
     output_path: Path | None,
     options: GenerationOptions,
     progress: ProgressCallback | None = None,
+    keep_unchanged: bool = False,
 ) -> tuple[list[GeneratedArtifact], list[Issue]]:
     """Persist (or simulate persisting) each rendered artifact.
 
     Returns the artifact list with `path`, `size_bytes`, `checksum`, and
     `content` finalized, plus any write-stage issues. ``progress`` gets one
-    `in_progress` event per file written.
+    `in_progress` event per file written. ``keep_unchanged``: a dbt model
+    file that builds what TurboVault generates is kept (setting
+    ``keep_unchanged_files``, spec D53).
     """
     if options.dry_run:
         return _finalize_dry_run(artifacts, options), []
@@ -83,7 +86,13 @@ def write_artifacts(
         )
 
     if output_type in ("dbt", "sqlmesh"):
-        written, issues = _write_project(artifacts, output_path, options, progress)
+        written, issues = _write_project(
+            artifacts,
+            output_path,
+            options,
+            progress,
+            keep_unchanged=keep_unchanged and output_type == "dbt",
+        )
         if output_type == "dbt":
             issues.extend(_defined_twice(written, output_path))
         return written, issues
@@ -121,6 +130,20 @@ class _WriteProgress:
             detail={"path": relative_path, "size_bytes": size_bytes},
         )
 
+    def kept(self, relative_path: str) -> None:
+        if self.progress is None:
+            return
+        self.current += 1
+        emit(
+            self.progress,
+            stage="write",
+            status="in_progress",
+            message=f"Kept {relative_path}",
+            current=self.current,
+            total=self.total,
+            detail={"path": relative_path, "kept": True},
+        )
+
 
 # ---------------------------------------------------------------------------
 # Dry-run path
@@ -156,6 +179,8 @@ def _write_project(
     output_path: Path,
     options: GenerationOptions,
     progress: ProgressCallback | None = None,
+    *,
+    keep_unchanged: bool = False,
 ) -> tuple[list[GeneratedArtifact], list[Issue]]:
     # Two files of one path (however cased: dbt, Windows and macOS ignore
     # case) would overwrite each other: nothing is written
@@ -185,6 +210,7 @@ def _write_project(
     previous = read_record(output_path)
     record: dict[str, str] = {}
     replaced: list[str] = []
+    unchanged: list[str] = []
     reporter = _WriteProgress(
         progress, _files_to_write(artifacts, output_path) if progress is not None else 0
     )
@@ -216,11 +242,25 @@ def _write_project(
             record[relative] = file_checksum(full.read_bytes())
             written.append(a.model_copy(update={"path": str(full), "content": None}))
             continue
-        if (
-            relative not in previous
-            and full.is_file()
-            and file_checksum(full.read_bytes()) != record[relative]
-        ):
+        existing = full.read_bytes() if full.is_file() else None
+        changed = existing is not None and file_checksum(existing) != record[relative]
+        # A model file building what TurboVault generates stays as it is
+        # (spec D53)
+        keep = (
+            keep_unchanged
+            and changed
+            and a.kind == "sql_model"
+            and full not in seen_paths
+            and _builds_the_same(existing, a.content)
+        )
+        if keep and existing is not None:
+            seen_paths.add(full)
+            record[relative] = file_checksum(existing)
+            unchanged.append(relative)
+            written.append(a.model_copy(update={"path": str(full), "content": None}))
+            reporter.kept(relative)
+            continue
+        if relative not in previous and changed:
             replaced.append(relative)
             issues.extend(_keep_project_sources(full, a.content, output_path))
 
@@ -282,6 +322,22 @@ def _write_project(
             )
 
     issues.extend(_stale_files(output_path, previous, record, options))
+    if unchanged:
+        issues.append(
+            make_issue(
+                severity="info",
+                code=Code.WRITE_FILES_KEPT_UNCHANGED,
+                stage="write",
+                message=(
+                    f"{len(unchanged)} model file(s) were kept as they are: they "
+                    "build what TurboVault generates, in another format (setting "
+                    "keep_unchanged_files): "
+                    + ", ".join(unchanged[:5])
+                    + (", ..." if len(unchanged) > 5 else "")
+                ),
+                location=_files_at(*unchanged),
+            )
+        )
     if replaced:
         issues.append(
             make_issue(
@@ -319,6 +375,20 @@ def _write_project(
             written.append(zip_artifact)
 
     return written, issues
+
+
+def _builds_the_same(existing: bytes | None, generated: str) -> bool:
+    """Whether a model file builds what TurboVault generates: the same
+    datavault4dbt call and config(), however written (spec D53)."""
+    from engine.services.imports.dbt.compare import same_model
+
+    if existing is None:
+        return False
+    try:
+        text = existing.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return same_model(text, generated)
 
 
 def _files_to_write(artifacts: list[GeneratedArtifact], output_path: Path) -> int:

@@ -1243,7 +1243,17 @@ class PITDefinition(BaseModel):
     )
     satellite_models: list[str] = Field(
         default_factory=list,
-        description="The v0 models of those satellites, which the PIT reads",
+        description=(
+            "The models of those satellites the PIT reads: their v0 models, or "
+            "their v1 views with reads_satellite_v1 (output only)"
+        ),
+    )
+    reads_satellite_v1: bool = Field(
+        default=False,
+        description=(
+            "The PIT reads the satellites' v1 views, not their v0 models (a "
+            "satellite without a v1 view is read as v0)"
+        ),
     )
     snapshot_control_name: str = Field(
         description="Name of the snapshot control table (v1)"
@@ -1320,6 +1330,13 @@ class SnapshotControlDefinition(BaseModel):
     daily_time: str = Field(description="Daily snapshot execution time (HH:MM:SS)")
     sdts_alias: str | None = Field(
         default=None, description="Name of the snapshot date column, when set"
+    )
+    v0_maintained_in_dbt: bool = Field(
+        default=False,
+        description=(
+            "The v0 model (the snapshot dates) is maintained in the dbt project: "
+            "generation writes only the v1 model, which reads it by name"
+        ),
     )
     logic_patterns: list[SnapshotLogicPattern] = Field(
         default_factory=list, description="List of snapshot logic patterns"

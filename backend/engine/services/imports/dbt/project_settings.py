@@ -388,8 +388,15 @@ class ProjectSettingsMapping:
             "materialized": self._template_materialization(item.kind)
         }
         if item.kind == "pit" and item.control:
-            models = self._models_of.get(("snapshot_control", item.control)) or []
-            v1 = models[1].name if len(models) > 1 else f"{item.control}_v1"
+            control = self.domain.snapshot_controls.get(item.control)
+            output = ((control.outputs if control else None) or {}).get(
+                "snapshot_control_v1"
+            )
+            v1 = (
+                output.model_name
+                if output is not None and output.model_name
+                else f"{item.control}_v1"
+            )
             defaults["post_hook"] = "{{ datavault4dbt.clean_up_pit('" + v1 + "') }}"
         return defaults
 
@@ -432,8 +439,12 @@ class ProjectSettingsMapping:
             # it doesn't configure leaves the model its layer's settings
             regenerated = folder_settings(regenerated_block, fqn)
             covered = bool(regenerated.values or regenerated.tags)
+            yaml_file = self._project_yaml_file(item.model)
+            effective = model_settings(item.model.node)
+            if yaml_file is not None and self.source.keep_model_yaml:
+                effective = _without_yaml_tags(item.model, effective, folder_level)
             fields = stored_settings(
-                effective=model_settings(item.model.node),
+                effective=effective,
                 folder=folder_level,
                 template_defaults=self._template_defaults(item),
                 template_tags=self._template_tags(item, group),
@@ -443,7 +454,6 @@ class ProjectSettingsMapping:
             )
             if stored_folder:
                 fields["folder"] = stored_folder
-            yaml_file = self._project_yaml_file(item.model)
             if yaml_file is not None:
                 yaml_files.setdefault(yaml_file, []).append(item.model.name)
                 if self.source.keep_model_yaml:
@@ -529,7 +539,28 @@ class ProjectSettingsMapping:
         self._suggest_dbt_project()
         self._suggest_source_columns()
         self._suggest_test_arguments()
+        self._suggest_keep_unchanged_files()
         return ProjectSettings(suggestions=self._suggestions, found=self._found)
+
+    def _suggest_keep_unchanged_files(self) -> None:
+        """``keep_unchanged_files`` where the imported models are the dbt
+        project's own files: generating keeps those TurboVault would only
+        reformat (spec D53)."""
+        own = sum(
+            1
+            for model in self.index.by_name.values()
+            if model.call is not None
+            and model.unique_id in self._mapped
+            and not self._written_by_turbovault(model.path)
+        )
+        if not own:
+            return
+        self._suggest(
+            "keep_unchanged_files",
+            True,
+            self.config.keep_unchanged_files,
+            origin=f"{own} imported model file(s) weren't written by TurboVault",
+        )
 
     def _suggest(
         self,
@@ -1008,23 +1039,51 @@ class ProjectSettingsMapping:
         )
         if not overrides:
             return
-        listed = ", ".join(
-            f"{name} ({path})" if path else name for name, path in overrides[:10]
-        )
-        if len(overrides) > 10:
-            listed += f" and {len(overrides) - 10} more"
+
+        def listed(items: list[tuple[str, str]]) -> str:
+            text = ", ".join(
+                f"{name} ({path})" if path else name for name, path in items[:10]
+            )
+            if len(items) > 10:
+                text += f" and {len(items) - 10} more"
+            return text
+
+        # Only dispatch implementations apply to datavault4dbt.<macro>() calls;
+        # a macro named like one of datavault4dbt's is called by its plain name
+        implementations = [
+            o
+            for o in overrides
+            if "__" in o[0] and o[0].split("__", 1)[1] in dispatched
+        ]
+        same_name = [o for o in overrides if o not in implementations]
+        parts = []
+        if implementations:
+            parts.append(
+                f"The dbt project has its own versions of datavault4dbt's macros: "
+                f"{listed(implementations)}. dbt uses them for the generated models "
+                "too when they are generated into this dbt project: dispatch "
+                "searches the project before datavault4dbt, unless "
+                "dbt_project.yml's dispatch says otherwise (setting "
+                "datavault4dbt_dispatch)"
+            )
+        if same_name:
+            parts.append(
+                f"The dbt project has macros named like datavault4dbt's: "
+                f"{listed(same_name)}. The generated models call datavault4dbt's "
+                "(datavault4dbt.<macro>()), not these"
+            )
         self._issue(
             None,
             "info",
             Code.DBT_MACROS_OVERRIDDEN,
-            f"The dbt project has its own versions of datavault4dbt's macros: "
-            f"{listed}. dbt uses them for the generated models too when they are "
-            "generated into this dbt project: it searches the project before "
-            "datavault4dbt, unless dbt_project.yml's dispatch says otherwise "
-            "(setting datavault4dbt_dispatch)",
+            ". ".join(parts),
             suggestion=(
-                "Generate into this dbt project, or copy its macros into the "
-                "dbt project you generate into."
+                (
+                    "Generate into this dbt project, or copy its macros into the "
+                    "dbt project you generate into."
+                )
+                if implementations
+                else None
             ),
         )
 
@@ -1048,3 +1107,26 @@ class ProjectSettingsMapping:
             if other_models:
                 other["models"] = other_models
         return other
+
+
+def _without_yaml_tags(
+    model: DbtModel, effective: Settings, folder: Settings
+) -> Settings:
+    """A model's settings without the tags its kept YAML file gives it.
+
+    dbt adds up the tags of the folder, the YAML file and the ``config()``
+    call. The YAML file stays (keep_model_yaml) and gives its tags itself:
+    the model keeps those of its folder and ``config()`` call only (spec D53).
+    Unknown where its ``config()`` call computes them.
+    """
+    capture = model.capture
+    tags = capture.config.get("tags") if capture is not None else None
+    if capture is None or not (tags is None or isinstance(tags, str | list)):
+        return effective
+    if isinstance(tags, list) and not all(isinstance(tag, str) for tag in tags):
+        return effective
+    given = {tag.lower() for tag in [*folder.tags, *project_yml.tag_list(tags)]}
+    return Settings(
+        values=effective.values,
+        tags=[tag for tag in effective.tags if tag.lower() in given],
+    )

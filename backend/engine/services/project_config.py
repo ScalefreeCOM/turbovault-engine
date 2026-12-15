@@ -210,6 +210,7 @@ _SETTING_LOCATIONS: dict[str, tuple[str, ...]] = {
     "datavault4dbt_dispatch": ("dbt_project", "datavault4dbt_dispatch"),
     "source_columns": ("output", "source_columns"),
     "test_arguments": ("output", "test_arguments"),
+    "keep_unchanged_files": ("output", "keep_unchanged_files"),
 }
 
 

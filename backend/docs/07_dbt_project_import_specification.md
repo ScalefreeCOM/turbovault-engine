@@ -80,6 +80,10 @@ package-specific part separate so an AutomateDV adapter can be added.
 | D47 | **A `config()` value the model computes is written back as Jinja.** dbt's `unrendered_config` records a value computed in the model's `config()` call (`post_hook=my_macro(flag=false)`, `enabled=var('on')`) as its text, Python-styled, indistinguishable from a string; written back as a string, a hook would run the macro's text as SQL. The import reads the model's own `config(...)` call: a keyword argument that isn't a literal is stored as an expression, `{"__expression__": "<the text as written>"}` (`engine.services.expressions`), in a hook list item by item. Generation writes it unquoted. Not for the dedicated settings (materialized, alias, schema, database, tags), which keep their previous handling. | 2026-12-14 |
 | D48 | **The sources are written as the dbt project declares them.** TurboVault writes the sources files, so an imported project's must come back whole. A source system stores its dbt source name where it isn't TurboVault's lowercase name (`dbt_source_name`; stages' `source_model` and prejoins' `src_name` use it), the file declaring it (`sources_file`; systems naming one file share it; empty: TurboVault's `source__<name>.yml`) and its further properties (`dbt_properties`); a source table its warehouse table (`identifier`), its properties and its tests (`data_tests`); a source column its tests (migration 0036). Properties are freshness, `loaded_at_field`, `loaded_at_query`, loader, meta, tags, quoting, external and other configs, written as stored: the import places them where the project's dbt reads them (`config:` from dbt 1.10) and puts a value all of a source's tables share onto the source. Tests are the root project's generic tests on the source, with their arguments (under `arguments:` where the dbt version or flag expects it) and config; a singular test stays the project's file. A table gets no invented description (was "Source table from X", also for projects not imported), and `columns:` only with columns (it was written empty). `source_columns: described` lists only the columns with a description or test; the import suggests it where fewer than half the project's source tables list columns. A file TurboVault replaces keeps the project's other entries in `<file>__kept.yml` (also `models:` etc.). | 2026-12-14 |
 | D49 | **A column name in identifier quotes is the column without them.** A dbt project quotes a name where a macro writes it as given: datavault4dbt's `sat_v0` writes its payload unescaped on every warehouse but Snowflake, so a reserved word is written `'[from]'` (SQL Server and other T-SQL warehouses), `'"from"'` or `` '`from`' ``. Some projects also quote where datavault4dbt quotes itself (`'"Index"'` among a Hub's business keys); such a Hub was left out, its key matching no column. The import reads a name wholly in brackets, double quotes or backticks as the name without them, in every macro argument naming columns. A standard Satellite's payload column keeps the quoting (`SatelliteColumn.payload_quoting`: `brackets`, `double_quotes`, `backticks`; migration 0038), and generation writes it back in `sat_v0`'s payload, only there: the other macros quote names themselves (their quoting would wrap `[from]` once more, `"[from]"`). A payload column named like a reserved word without quoting is warned about (`validate.satellite.payload_reserved_word`); a template copy that doesn't write the quoting is outdated (`render.template_outdated`); migration 0039 refreshes unedited copies. | 2026-12-14 |
+| D50 | **A project macro is followed where it reaches a Data Vault entity macro; the models no import reads are reported per macro.** A model calling a project macro was rendered whenever the macro called anything of datavault4dbt, `is_list` or `escape_column_names` included. Such a macro builds no entity, and the model failed on the macro's other calls (`adapter.get_columns_in_relation`): a model failure each. A project macro is now a wrapper only where it calls a datavault4dbt entity macro (or another package's macro), directly or through other project macros. Only models calling wrappers are rendered. `var('datavault4dbt.…')` no longer counts as a call. Models among the Data Vault that no import reads get one `dbt.entity_not_datavault4dbt` (warning) per project macro they call, located at the macro's file, listing up to 10 models. A project macro named like a datavault4dbt entity macro (its own `eff_sat_v0`) is reported wherever it is called: TurboVault generates `datavault4dbt.<macro>(yaml_metadata=…)`, so the project's version applies only as a dispatch implementation (`<adapter>__<macro>`) with datavault4dbt's parameters. `dbt.macros_overridden` tells dispatch implementations, which apply to the generated models, from macros only named like datavault4dbt's, which don't. A model that fails after calling only helpers is still reported (`dbt.model_render_failed`). | 2026-12-15 |
+| D51 | **A relationships test on a Link's or Satellite's hash key wins over the key's name.** Extends D34. A project may name a column like another Hub's hash key (`hk_customer_h` holding a contact's key, as its relationships test says). The test is the project's statement of what the column references: where it names another Hub (or, for a Satellite, another Hub or Link) than the name matches, the test applies, with `dbt.relationships_test_contradicts` (warning). It doesn't apply where the stage hashes another number of columns into the key than the tested Hub has business keys; the name applies then, with the same code. A Satellite whose parent hash key no Hub or Link has takes the tested parent too; TurboVault generates it with the parent's hash key, and the parent loads from the Satellite's stage under the Satellite's column (D42). Without a test, an error on such a key (`dbt.link_hub_ambiguous`, `dbt.reference_unresolved`) adds a hint: the Hub whose own hash key a stage computes from the same columns. The hint is only a suggestion; nothing is imported on it. | 2026-12-15 |
+| D52 | **A snapshot control whose v0 model the dbt project builds; PITs reading satellites' v1 views; a template's default left out.** A `control_snap_v1` may read a v0 model the project builds without datavault4dbt (a calendar of its own). The control is created from the logic model, with `SnapshotControlTable.v0_maintained_in_dbt` (migration 0040) and the v0 model's name as its `snapshot_control_v0` output, and `dbt.snapshot_v0_maintained_in_dbt` (warning). Generation writes only the logic model, which reads the v0 model with `ref()`; it warns that the dbt project must contain it (`render.snapshot_control.v0_maintained_in_dbt`, unless the dbt project generated into has it, like a pre-stage) and doesn't require the control's start date. A PIT listing its satellites' v1 views gets `PIT.reads_satellite_v1`: generation lists the v1 views of the satellites that have one, else the v0 models (as before). A setting TurboVault's template writes by default and the model lacks (a PIT's `post_hook` running `clean_up_pit`) is stored as an empty list in the output's `config`; generation leaves the setting out. | 2026-12-15 |
+| D53 | **Generating into a dbt project can keep the files TurboVault would only reformat; a kept YAML file's tags aren't stored.** TurboVault's files write the same datavault4dbt calls in its own format, so the first generation into an imported project changes every file. With `output.keep_unchanged_files` (off by default; the dbt import suggests it where imported models' files aren't TurboVault's) a model file is kept where it builds what TurboVault generates. Both files must render to one call of the same datavault4dbt macro, with the same parameters, and the same `config()` arguments, with no SQL of their own (comments aside). Parameters compare after `yaml_metadata` is resolved, the macro's defaults are applied (D44), and the notations datavault4dbt accepts for one value are unified: a list of one, `source_models` as a name, list or mapping, hash diffs, payloads, a stage's hashed and derived columns. A file using `is_incremental()` isn't compared. A kept file is recorded with its checksum and reported in one `write.files_kept_unchanged` (info). Separately, a model whose YAML file is kept (D46) stores only the tags of its folder and `config()` call: dbt adds the YAML file's tags itself, and storing them wrote them into `config()` as well. | 2026-12-15 |
 
 ---
 
@@ -193,6 +197,10 @@ parse time. Package macros don't run; they record their arguments:
 | `fromyaml`, `fromjson`, `toyaml`, `tojson` | `yaml.safe_load` / `json` |
 | `is_incremental()` → False, `execute` → False, `this`, `target`, `adapter`, `run_query`, `log`, `exceptions` | inert stand-ins; `raise_compiler_error` marks the model as failed |
 | any other name or call | an *unresolved* marker instead of an error (project macros, other packages) |
+
+Only models that call a Data Vault package, or a project macro reaching an entity macro (a wrapper,
+directly or through other project macros), are rendered; the wrappers are defined before the model
+(D50).
 
 Undefined values (e.g. `metadata_dict['missing_columns']` for a key the YAML lacks) become "not set",
 as in dbt. Unresolved markers in a parameter that matters are reported on that parameter
@@ -371,7 +379,10 @@ warning).
   the stage hashes into it with the Hub's business keys; it becomes a Hub reference with an alias.
   Ambiguity is reported (`dbt.link_hub_ambiguous`) and the Link skipped, unless the link's `relationships`
   test on the column names the Hub (D34). TurboVault writes one on each foreign hash key of the Links it
-  generates, so its own projects come back without guessing.
+  generates, so its own projects come back without guessing. A test naming another Hub than the key's
+  name matches wins too, unless the stage hashes another number of columns into the key than that Hub
+  has business keys (D51, warned about either way). Without a test, the error suggests the Hub whose own
+  hash key a stage computes from the same columns.
 - **Aliased foreign hash keys (as implemented):** among the Hubs with as many business keys as the stage
   hashes into the key, the Hub a stage of the link loads under that key (role-playing), else the Hub whose
   name the key contains (the longest), else the one Hub the link already references. An alias no stage
@@ -381,16 +392,18 @@ warning).
   hash keys that the link hash key hashes (e.g. a transactional link's transaction id) is therefore a dependent
   child key, loaded per stage from the source's `fk_columns`. A column the link hash key hashes beyond the
   Hubs' keys without being listed becomes one too, with a note: TurboVault's generated link selects it.
-- **Satellite → parent:** `parent_hashkey` and the Satellite's stage identify the Hub or Link.
+- **Satellite → parent:** `parent_hashkey` and the Satellite's stage identify the Hub or Link. A
+  `relationships` test on the parent hash key naming another Hub or Link wins, as for Links (D51).
 - **v1 → v0:** `sat_v0` names the v0 model; the pair confirms the Satellite's v0/v1 names.
 - **PIT:** `tracked_entity`, `sat_names` (v0 or v1 names) and `snapshot_relation` resolve to the Hub/Link,
-  Satellites and snapshot control. A PIT missing one of them is left out. Its `ldts`, `ledts`, `sdts`,
+  Satellites and snapshot control. Listing v1 names sets `reads_satellite_v1` (D52). A PIT missing one of them is left out. Its `ldts`, `ledts`, `sdts`,
   `refer_to_ghost_records` and `mandatory_strategy` aren't stored (warning).
 - **Reference table:** `ref_hub` and `ref_satellites` (v1 names, with include / exclude columns);
   `historized: snapshot` reads `snapshot_relation` and `snapshot_trigger_column`.
 - **Snapshot controls (as implemented):** `control_snap_v0` names the control (its model name without
   `_v0`) with its dates, daily time, `end_date` and `sdts_alias`; `control_snap_v1` names the v0 model it
-  reads and adds its `log_logic`. A mapping of intervals is one logic column, named by the
+  reads and adds its `log_logic`. A v0 model the project builds without datavault4dbt makes the logic
+  model the control's origin (its name without `_v1`), the v0 model kept as the project's (D52). A mapping of intervals is one logic column, named by the
   `datavault4dbt.snapshot_trigger_column` variable (default `is_active`); a list of `{column: {...}}`
   entries is a column each. datavault4dbt's intervals become the components it computes them from: `daily`,
   `weekly` → beginning of week, `monthly` → beginning of month, `yearly` → beginning of year (TurboVault's
@@ -617,6 +630,8 @@ As implemented:
   - `write.record_entry_ignored`, for a record entry that is absolute or leads outside the folder: the
     record is a committed file of the project, so such an entry is never read or deleted (issue #248);
   - `write.files_replaced`, for the project's files TurboVault replaced the first time;
+  - `write.files_kept_unchanged`, for the model files kept with `output.keep_unchanged_files` because they
+    build what TurboVault generates in another format (D53);
   - `write.sources_kept`, when a replaced YAML file declared what TurboVault doesn't generate, which stays in
     `<file>__kept.yml`: source tables, and the file's other entries (`models:`, `seeds:`, ...; D48, for a
     sources file shared with them). Since D37 the import declares every source of the project itself, so
@@ -639,7 +654,8 @@ dbt the same project.
 
 - On: a model whose YAML entry (`patch_path`) is in a file of the project gets `generate_yaml` off on its
   model output. TurboVault writes no YAML file for it; its description, columns and tests stay in the
-  project's file. `dbt.model_yaml_kept` (info) counts the models and lists the files.
+  project's file. `dbt.model_yaml_kept` (info) counts the models and lists the files. The model stores
+  only the tags of its folder and `config()` call: the file gives its tags itself (D53).
 - Off: every model gets TurboVault's YAML file. `dbt.model_yaml_replaced` (warning) lists the project's
   files whose entries must go; the tests in them aren't imported.
 - Either way, a file listed in TurboVault's generation record (`.turbovault/generated.json`) is
@@ -737,6 +753,9 @@ the example corpus.
 | sources: `identifier`, freshness, `loaded_at_field`, `loaded_at_query`, loader, meta, tags, quoting, external, other configs, generic tests | — | supported (D48, §9.8) |
 | a model's YAML in the project's own files (descriptions, tests) | — | kept: TurboVault writes no YAML for the model (D46) |
 | `config()` values computed with Jinja (macro calls, `var()`) | — | supported, written back as written (D47); not for materialized, alias, schema, database, tags |
+| project macros calling datavault4dbt's entity macros (wrappers) | — | supported, also through other project macros (D50) |
+| a project's own macro named like a datavault4dbt macro (`eff_sat_v0`) | — | not imported, reported per macro: make it a dispatch implementation (D50) |
+| control_snap_v1 on a v0 model built without datavault4dbt | — | supported: the v0 model stays the project's (D52) |
 
 ---
 
@@ -766,6 +785,9 @@ Proposed codes (final list in `services/imports/codes.md`):
 | `dbt.resource_not_imported` | info | seeds, tests, snapshots, … counted, not imported |
 | `dbt.setting_suggested` | info | a project setting the models follow, or the dbt project's files give, differs from the project's (§8, D28) |
 | `dbt.hash_inputs_differ` | warning | a stage hashes other columns into a key than the business keys mapped |
+| `dbt.entity_not_datavault4dbt` | warning | models among the Data Vault that no import reads, one per project macro they call (D35, D50) |
+| `dbt.relationships_test_contradicts` | warning | a hash key named like one Hub's, tested as another's (D51) |
+| `dbt.snapshot_v0_maintained_in_dbt` | warning | a snapshot control's v0 model the project builds without datavault4dbt (D52) |
 | `dbt.column_unknown` | warning | columns neither the catalog nor the YAML describe (created without type) |
 | `entity.depends_on_skipped` | warning | an entity needs a stage, Hub or Link that is left out |
 

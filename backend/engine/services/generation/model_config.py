@@ -182,7 +182,13 @@ class ModelConfig:
             if key not in _LEADING_KEYS and value is not None:
                 result[key] = value
         for key, value in stored.items():
-            if key not in _LEADING_KEYS:
+            if key in _LEADING_KEYS:
+                continue
+            if value == [] and defaults.get(key) is not None:
+                # Stored empty in place of the template's default (a PIT
+                # without the clean-up hook): left out (spec D52)
+                result.pop(key, None)
+            else:
                 result[key] = value
         return result
 

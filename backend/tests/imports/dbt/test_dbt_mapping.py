@@ -741,7 +741,8 @@ def test_a_prejoined_column_loads_a_satellite(tmp_path, project):
         "stg__crm__customer",
         STG_CUSTOMER[1]["raw_code"].replace(
             "hashed_columns:",
-            textwrap.dedent("""\
+            textwrap.dedent(
+                """\
                 prejoined_columns:
                     - extract_columns: [COUNTRY_NAME]
                       aliases: [CUSTOMER_COUNTRY]
@@ -749,7 +750,8 @@ def test_a_prejoined_column_loads_a_satellite(tmp_path, project):
                       src_table: country
                       this_column_name: [COUNTRY]
                       ref_column_name: [CODE]
-                hashed_columns:"""),
+                hashed_columns:"""
+            ),
         ),
         folder="models/staging",
     )
@@ -818,7 +820,8 @@ def test_a_stage_prejoins_one_table_two_ways(tmp_path, project):
     joins to one table, as datavault4dbt's prejoined_columns allow."""
     from engine.models import PrejoinDefinition, SatelliteColumn, SourceColumn
 
-    stage = _customer_stage("""\
+    stage = _customer_stage(
+        """\
         - extract_columns: [COUNTRY_NAME]
           aliases: [CUSTOMER_COUNTRY]
           src_name: crm
@@ -831,7 +834,8 @@ def test_a_stage_prejoins_one_table_two_ways(tmp_path, project):
           src_table: country
           this_column_name: [NAME]
           ref_column_name: [ISO3]
-        """)
+        """
+    )
     sat = _country_satellite("CUSTOMER_COUNTRY", "CUSTOMER_CURRENCY")
     path = write_manifest(
         tmp_path,
@@ -872,7 +876,8 @@ def test_two_prejoins_cant_give_a_stage_column_the_same_name(tmp_path, project):
     from engine.models import PrejoinDefinition
 
     region = source("crm", "region", ["CODE", "LABEL"])
-    stage = _customer_stage("""\
+    stage = _customer_stage(
+        """\
         - extract_columns: [COUNTRY_NAME]
           aliases: [LABEL]
           src_name: crm
@@ -884,7 +889,8 @@ def test_two_prejoins_cant_give_a_stage_column_the_same_name(tmp_path, project):
           src_table: region
           this_column_name: [COUNTRY]
           ref_column_name: [CODE]
-        """)
+        """
+    )
     path = write_manifest(
         tmp_path,
         [stage, STG_ORDERS, CUSTOMER_H, ORDER_H],
@@ -907,7 +913,8 @@ def test_two_prejoins_cant_give_a_stage_column_the_same_name(tmp_path, project):
 
 
 def test_entries_with_the_same_join_are_one_prejoin(tmp_path):
-    stage = _customer_stage("""\
+    stage = _customer_stage(
+        """\
         - extract_columns: [COUNTRY_NAME]
           aliases: [CUSTOMER_COUNTRY]
           src_name: crm
@@ -920,7 +927,8 @@ def test_entries_with_the_same_join_are_one_prejoin(tmp_path):
           src_table: country
           this_column_name: [COUNTRY]
           ref_column_name: [CODE]
-        """)
+        """
+    )
     path = write_manifest(
         tmp_path, [stage, STG_ORDERS, CUSTOMER_H, ORDER_H], [CUSTOMER, ORDERS, COUNTRY]
     )
@@ -1629,7 +1637,8 @@ def test_tags_and_settings_turbovault_doesnt_give_are_kept(tmp_path):
 
 def test_folder_level_settings_stay_in_the_project_settings(tmp_path):
     (tmp_path / "dbt_project.yml").write_text(
-        textwrap.dedent("""
+        textwrap.dedent(
+            """
             name: shop
             profile: shop_warehouse
             version: '3.1.0'
@@ -1646,7 +1655,8 @@ def test_folder_level_settings_stay_in_the_project_settings(tmp_path):
             seeds:
               shop:
                 +schema: seeds
-            """),
+            """
+        ),
         encoding="utf-8",
     )
     hub = _with_settings(
@@ -1694,6 +1704,8 @@ def test_folder_level_settings_stay_in_the_project_settings(tmp_path):
             "seeds": {"shop": {"+schema": "seeds"}},
             "models": {"elementary": {"+schema": "elementary"}},
         },
+        # The models are the dbt project's own files (spec D53)
+        "keep_unchanged_files": True,
     }
 
     # Applied, the folder's settings are the project's: the model keeps its own
@@ -1710,14 +1722,16 @@ def test_folder_level_settings_stay_in_the_project_settings(tmp_path):
 def test_without_its_folder_block_a_model_keeps_what_its_folder_gave_it(tmp_path):
     # The schema the folder gives differs from TurboVault's raw vault schema
     (tmp_path / "dbt_project.yml").write_text(
-        textwrap.dedent("""
+        textwrap.dedent(
+            """
             name: shop
             models:
               shop:
                 raw_vault:
                   +schema: raw_vault
                   +materialized: incremental
-            """),
+            """
+        ),
         encoding="utf-8",
     )
     hub = _with_settings(

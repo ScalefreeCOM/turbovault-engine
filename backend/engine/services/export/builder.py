@@ -1852,6 +1852,7 @@ class ModelBuilder:
                     ),
                     daily_time=control.daily_snapshot_time.isoformat(),
                     sdts_alias=control.sdts_alias or None,
+                    v0_maintained_in_dbt=control.v0_maintained_in_dbt,
                     logic_patterns=logic_patterns,
                     v0_output=self.outputs.snapshot_control_v0(control),
                     v1_output=self.outputs.snapshot_control_v1(control),
@@ -2015,8 +2016,22 @@ class ModelBuilder:
             # The satellites, and the v0 models the PIT reads
             satellites = list(pit.satellites.all())
             satellite_names = [sat.satellite_physical_name for sat in satellites]
+            # The v1 views where the PIT reads them and the satellite has one
+            # (spec D52)
+            v1_default = self.runtime_config.generate_satellite_v1_views
             satellite_models = [
-                self.outputs.satellite_v0(sat).model_name for sat in satellites
+                (
+                    self.outputs.satellite_v1(sat)
+                    if pit.reads_satellite_v1
+                    and sat.satellite_type in V1_SATELLITE_TYPES
+                    and (
+                        sat.create_v1_view
+                        if sat.create_v1_view is not None
+                        else v1_default
+                    )
+                    else self.outputs.satellite_v0(sat)
+                ).model_name
+                for sat in satellites
             ]
 
             # The snapshot control's logic model (v1), which the PIT reads
@@ -2045,6 +2060,7 @@ class ModelBuilder:
                     use_snapshot_optimization=pit.use_snapshot_optimization,
                     custom_record_source=pit.custom_record_source or None,
                     include_business_objects_before_appearance=pit.include_business_objects_before_appearance,
+                    reads_satellite_v1=pit.reads_satellite_v1,
                     output=self.outputs.pit(pit),
                     generation_config=self.outputs.generation_config(
                         "pit", pit, f"PIT '{pit.pit_physical_name}'"

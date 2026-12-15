@@ -80,6 +80,10 @@ def _ref(value: Any) -> str | None:
     return str(value) if value else None
 
 
+# The macros of satellites' v1 views (load end dates)
+_V1_SATELLITE_MACROS = frozenset({"sat_v1", "ma_sat_v1", "ref_sat_v1"})
+
+
 class BusinessVaultMapping:
     """Snapshot controls, PITs and reference tables: a mixin of the mapper."""
 
@@ -125,6 +129,8 @@ class BusinessVaultMapping:
         v0 = _ref(model.call.params.get("control_snap_v0"))
         base = self._controls_by_model.get(v0 or "")
         if base is None:
+            base = self._control_of_v0_in_dbt(model, v0)
+        if base is None:
             self._issue(
                 model,
                 "error",
@@ -163,14 +169,59 @@ class BusinessVaultMapping:
         elif sdts and control.sdts_alias is CLEAR:
             control.sdts_alias = sdts
         self._controls_by_model[model.name] = base
-        self._models_of[("snapshot_control", base)].append(model)
+        models = self._models_of[("snapshot_control", base)]
+        models.append(model)
         self._track(
             control.outputs,
             "snapshot_control_v1",
             model,
-            follows=self._models_of[("snapshot_control", base)][0],
+            # Beside its v0 model, unless that is the dbt project's
+            follows=None if control.v0_maintained_in_dbt else models[0],
         )
         self._mapped.add(model.unique_id)
+
+    def _control_of_v0_in_dbt(self, model: DbtModel, v0: str | None) -> str | None:
+        """A snapshot control whose v0 model the dbt project builds itself.
+
+        The logic model reads a model of the project that uses no datavault4dbt
+        macro (e.g. a calendar of its own): the control is created from the
+        logic model, its v0 kept as maintained in the dbt project (spec D52).
+        """
+        v0_model = self.index.by_name.get(v0 or "")
+        if (
+            v0_model is None
+            or v0_model.call is not None
+            or v0_model.unique_id in self.index.left_out
+        ):
+            return None
+        name = model.name
+        base = name[:-3] if name.lower().endswith("_v1") else name
+        if base in self.domain.snapshot_controls:
+            return None  # reported as unresolved
+        control = DSnapshotControl(name=base, outputs={}, v0_maintained_in_dbt=True)
+        if f"{base}_v0" != v0_model.name:
+            control.outputs["snapshot_control_v0"] = DModelOutput(
+                kind="snapshot_control_v0", model_name=v0_model.name
+            )
+        self.domain.snapshot_controls[base] = control
+        self._controls_by_model[v0_model.name] = base
+        self._models_of[("snapshot_control", base)] = []
+        self._mapped.add(v0_model.unique_id)
+        self._issue(
+            model,
+            "warning",
+            Code.DBT_SNAPSHOT_V0_MAINTAINED_IN_DBT,
+            f"Snapshot control '{name}' reads '{v0_model.name}', which builds the "
+            "snapshot dates without datavault4dbt: TurboVault keeps it as a model "
+            f"of the dbt project (it doesn't generate it) and generates '{name}' "
+            "from it",
+            parameter="control_snap_v0",
+            suggestion=(
+                "Keep maintaining the v0 model in the dbt project, or build it with "
+                "datavault4dbt's control_snap_v0 to manage it in TurboVault."
+            ),
+        )
+        return base
 
     def _trigger_column(self, model: DbtModel) -> str:
         """The logic column a log_logic mapping computes: named by the trigger
@@ -487,6 +538,14 @@ class BusinessVaultMapping:
                     parameter=parameter,
                 )
         optimization = params.get("snapshot_optimization")
+        listed = normalize_sat_names(params.get("sat_names"))
+        # Read as the satellites' v1 views (spec D52): every one listed is one
+        reads_v1 = bool(satellites) and all(
+            (listed_model := self.index.by_name.get(name)) is not None
+            and listed_model.macro in _V1_SATELLITE_MACROS
+            for name in listed
+            if name.lower() not in self._flag_satellites
+        )
         pit = DPIT(
             physical_name=model.name,
             tracked_entity_name=tracked,
@@ -500,6 +559,7 @@ class BusinessVaultMapping:
             use_snapshot_optimization=(
                 CLEAR if optimization is None else as_bool(optimization, False)
             ),
+            reads_satellite_v1=reads_v1,
             outputs={},
         )
         self.domain.pits[model.name] = pit

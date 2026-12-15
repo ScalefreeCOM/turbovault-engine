@@ -279,6 +279,7 @@ def run_pipeline(
             output_path=output_path,
             options=options,
             progress=progress,
+            keep_unchanged=runtime_config.keep_unchanged_files,
         )
         issues.extend(write_issues)
         timings["write"] = _ms(t0)

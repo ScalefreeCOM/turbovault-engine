@@ -134,6 +134,9 @@ class EngineRuntimeConfig:
     source_columns: str = "all"
     # Where generated tests' arguments go: top_level or nested (arguments:)
     test_arguments: str = "top_level"
+    # Whether a dbt project's model file building what TurboVault generates
+    # (in another format) is kept rather than replaced (spec D53)
+    keep_unchanged_files: bool = False
 
     # Opt-in profiles.yml. `profiles` maps a profile name to
     # `{"target": ..., "outputs": {<target>: {"type": <adapter>, ...}}}` and is
@@ -263,6 +266,7 @@ class EngineRuntimeConfig:
             model_yaml=dict(config.output.model_yaml),
             source_columns=config.output.source_columns,
             test_arguments=config.output.test_arguments,
+            keep_unchanged_files=config.output.keep_unchanged_files,
             generate_dbml=config.output.generate_dbml,
             sqlmesh_dialect=sm.dialect,
             sqlmesh_gateway=sm.gateway,

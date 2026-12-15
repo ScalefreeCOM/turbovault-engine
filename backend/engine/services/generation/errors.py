@@ -138,6 +138,9 @@ class Code:
     RENDER_LITERAL_SECRET_IN_PROFILE = "render.literal_secret_in_profile"
     RENDER_INVALID_MATERIALIZATION = "render.invalid_materialization"
     RENDER_PRESTAGE_MAINTAINED_IN_DBT = "render.prestage.maintained_in_dbt"
+    RENDER_SNAPSHOT_V0_MAINTAINED_IN_DBT = (
+        "render.snapshot_control.v0_maintained_in_dbt"
+    )
     RENDER_PROJECT_FILES_KEPT = "render.project_files_kept"
     RENDER_PROJECT_NEEDS_PACKAGE = "render.project_needs_package"
     RENDER_PROJECT_NEEDS_VARS = "render.project_needs_vars"
@@ -152,6 +155,7 @@ class Code:
     WRITE_STALE_FILE_REMOVED = "write.stale_file_removed"
     WRITE_STALE_FILE_CHANGED = "write.stale_file_changed"
     WRITE_FILES_REPLACED = "write.files_replaced"
+    WRITE_FILES_KEPT_UNCHANGED = "write.files_kept_unchanged"
     WRITE_SOURCES_KEPT = "write.sources_kept"
     WRITE_MODEL_DEFINED_TWICE = "write.model_defined_twice"
     WRITE_SOURCE_DEFINED_TWICE = "write.source_defined_twice"

@@ -85,6 +85,7 @@ class Code:
     DBT_LINK_HUB_AMBIGUOUS = "dbt.link_hub_ambiguous"
     DBT_SETTING_SUGGESTED = "dbt.setting_suggested"
     DBT_PRESTAGE_MAINTAINED_IN_DBT = "dbt.prestage_maintained_in_dbt"
+    DBT_SNAPSHOT_V0_MAINTAINED_IN_DBT = "dbt.snapshot_v0_maintained_in_dbt"
     DBT_SOURCES_WITHOUT_STAGE = "dbt.sources_without_stage"
     DBT_HASH_INPUTS_DIFFER = "dbt.hash_inputs_differ"
     DBT_LINK_HUB_ORDER = "dbt.link_hub_order"
@@ -98,6 +99,8 @@ class Code:
     DBT_MODEL_YAML_REPLACED = "dbt.model_yaml_replaced"
     DBT_ENTITY_NOT_DATAVAULT4DBT = "dbt.entity_not_datavault4dbt"
     DBT_MACROS_OVERRIDDEN = "dbt.macros_overridden"
+    # A relationships test naming another Hub or Link than the column's name
+    DBT_RELATIONSHIPS_TEST_CONTRADICTS = "dbt.relationships_test_contradicts"
 
     # Schema validation
     SCHEMA_MISSING_SHEET = "schema.missing_sheet"

@@ -42,6 +42,7 @@ from engine.services.imports.dbt.conventions import (
     model_tags,
 )
 from engine.services.imports.dbt.datavault4dbt import (
+    ENTITY_MACROS,
     as_list,
     column_name,
     flag,
@@ -202,6 +203,23 @@ _READS_ALL = re.compile(
     r"\bselect\s+(?:distinct\s+|top\s+\d+\s+)?(?:\w+\.)?\*|\bstar\s*\(",
     re.IGNORECASE,
 )
+
+
+def _first_macro_call(macros: dict[str, str]) -> Any:
+    """A function giving the first project macro a model's code calls."""
+    if not macros:
+        return lambda code: None
+    pattern = re.compile(
+        r"(?<![\w.])("
+        + "|".join(map(re.escape, sorted(macros, key=len, reverse=True)))
+        + r")\s*\("
+    )
+
+    def first(code: str) -> str | None:
+        match = pattern.search(code)
+        return match.group(1) if match else None
+
+    return first
 
 
 def _reads(node: dict[str, Any], column: re.Pattern[str]) -> bool:
@@ -456,6 +474,55 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                     f"sits among the Data Vault models in '{folder}'"
                 )
         return among
+
+    def _report_by_macro(self, by_macro: dict[str, list[DbtModel]]) -> None:
+        """One warning per project macro whose callers aren't imported."""
+        files = self.index.artifacts.project_macro_files()
+        for macro, models in sorted(by_macro.items()):
+            names = sorted(model.name for model in models)
+            one = len(names) == 1
+            count = f"{len(names)} model{'' if one else 's'}"
+            listed = ", ".join(names[:10])
+            if len(names) > 10:
+                listed += f" and {len(names) - 10} more"
+            stays = (
+                "it isn't imported and stays"
+                if one
+                else ("they aren't imported and stay")
+            )
+            if macro in ENTITY_MACROS:
+                message = (
+                    f"{count} call{'s' if one else ''} the project's own "
+                    f"{macro}(), named like datavault4dbt's macro: the import reads "
+                    f"datavault4dbt's macros only, so {stays} in the dbt project "
+                    f"({listed})"
+                )
+                suggestion = (
+                    f"TurboVault generates datavault4dbt.{macro}(yaml_metadata=...). "
+                    "To keep the project's version, make it a dispatch "
+                    f"implementation (<adapter>__{macro}) with datavault4dbt's "
+                    f"parameters, and call datavault4dbt.{macro}() in the models."
+                )
+            else:
+                message = (
+                    f"{count} among the Data Vault models call{'s' if one else ''} "
+                    f"the project macro {macro}(), which calls no datavault4dbt "
+                    f"entity macro: {stays} in the dbt project ({listed})"
+                )
+                suggestion = (
+                    "Build them with datavault4dbt's macros to import them, or keep "
+                    "maintaining them in the dbt project."
+                )
+            self.issues.append(
+                make_issue(
+                    severity="warning",
+                    code=Code.DBT_ENTITY_NOT_DATAVAULT4DBT,
+                    stage="parse",
+                    message=message,
+                    location=IssueLocation(file=files.get(macro) or None),
+                    suggestion=suggestion,
+                )
+            )
 
     def _report_left_out(self) -> None:
         """One note per folder whose models the import leaves out."""
@@ -2011,6 +2078,27 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         if len(named) > 1:
             named = [h for h in named if stage_names & set(h.stages)] or named
         if len(named) == 1:
+            tested = self._tested_hubs(
+                model, foreign_hashkey, [h for h in standard if h is not named[0]]
+            )
+            width = next(
+                (
+                    len(hashed)
+                    for stage in stages
+                    if (hashed := stage.hashkey(foreign_hashkey)) is not None
+                ),
+                None,
+            )
+            if len(tested) == 1 and self._test_wins(
+                model,
+                foreign_hashkey,
+                named=named[0].hub.physical_name,
+                tested=tested[0],
+                width=width,
+                what=f"Link '{model.name}': the foreign hash key",
+                parameter="foreign_hashkeys",
+            ):
+                return tested[0], foreign_hashkey
             return named[0], ""
         # A relationships test on the column names the Hub: no guessing
         has_test = bool(self.index.referenced(model.unique_id, foreign_hashkey))
@@ -2078,7 +2166,8 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                     else "matches no imported Hub"
                 )
             )
-            + "; the link is left out",
+            + "; the link is left out"
+            + self._stage_hint(stages, foreign_hashkey),
             parameter="foreign_hashkeys",
             suggestion=(
                 "Name the foreign hash key like the Hub's hash key, or add a "
@@ -2087,6 +2176,110 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
             ),
         )
         return None
+
+    def _test_wins(
+        self,
+        model: DbtModel,
+        column: str,
+        *,
+        named: str | None,
+        tested: _HubInfo | _LinkInfo,
+        width: int | None,
+        what: str,
+        parameter: str,
+    ) -> bool:
+        """Whether a relationships test naming another entity than the column's
+        name wins (spec D51): it is the project's word, unless the stage hashes
+        another number of columns into it than the tested Hub has business
+        keys. Both cases are warned about: the project contradicts itself."""
+        target = (
+            tested.hub.physical_name
+            if isinstance(tested, _HubInfo)
+            else tested.link.physical_name
+        )
+        keys = len(tested.business_keys) if isinstance(tested, _HubInfo) else None
+        named_part = (
+            f"'{column}' is the hash key name of '{named}', but"
+            if named
+            else f"no imported Hub or Link has '{column}', and"
+        )
+        if named and width is not None and keys is not None and width != keys:
+            self._issue(
+                model,
+                "warning",
+                Code.DBT_RELATIONSHIPS_TEST_CONTRADICTS,
+                f"{what} {named_part} its relationships test references "
+                f"'{target}'; the stage hashes {width} column"
+                f"{'' if width == 1 else 's'} into it and '{target}' has {keys} "
+                f"business key{'' if keys == 1 else 's'}, so it is taken as "
+                f"'{named}''s",
+                parameter=parameter,
+                suggestion="Correct the relationships test or the column's name.",
+            )
+            return False
+        hashkey = (
+            tested.hub.hashkey_name
+            if isinstance(tested, _HubInfo)
+            else tested.link.hashkey_name
+        )
+        # A satellite has no alias for its parent hash key
+        renamed = (
+            f"; TurboVault generates the satellite with '{hashkey}' in its place"
+            if parameter == "parent_hashkey" and hashkey.lower() != column.lower()
+            else ""
+        )
+        self._issue(
+            model,
+            "warning",
+            Code.DBT_RELATIONSHIPS_TEST_CONTRADICTS,
+            f"{what} {named_part} its relationships test references '{target}': "
+            f"taken as '{target}''s{renamed}",
+            parameter=parameter,
+            suggestion=(
+                f"Name the column for its Hub or role, not like another Hub's "
+                f"hash key (e.g. like '{target}''s '{hashkey}')."
+            ),
+        )
+        return True
+
+    def _stage_hint(self, stages: list[_Stage], column: str) -> str:
+        """A guess at the Hub a column holds: a stage hashing the same input
+        columns into one Hub's own hash key (spec D51). Only a hint: column
+        names are a stage's own."""
+        inputs = next(
+            (
+                [c.lower() for c in hashed]
+                for stage in stages
+                if (hashed := stage.hashkey(column)) is not None
+            ),
+            None,
+        )
+        if not inputs:
+            return ""
+        hubs = {
+            (h.hashkey_name or "").lower(): h
+            for h in (info.hub for info in self.hubs.values())
+            if h.hub_type == "standard" and h.hashkey_name
+        }
+        found: dict[str, tuple[str, str, str]] = {}
+        for stage in self.stages.values():
+            for key, hashed in stage.hashkeys.items():
+                hub = hubs.get(key.lower())
+                if (
+                    hub is not None
+                    and key.lower() != column.lower()
+                    and [c.lower() for c in hashed] == inputs
+                ):
+                    found.setdefault(
+                        hub.physical_name, (hub.physical_name, stage.model.name, key)
+                    )
+        if len(found) != 1:
+            return ""
+        hub_name, stage_name, key = next(iter(found.values()))
+        return (
+            f". Probably '{hub_name}': the stage '{stage_name}' hashes the same "
+            f"columns into '{key}'"
+        )
 
     def _tested_hubs(
         self, model: DbtModel, column: str, candidates: list[_HubInfo]
@@ -2099,6 +2292,21 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
             if target in self.index.models
         }
         return [hub for hub in candidates if hub.model.name in names]
+
+    def _tested_parents(
+        self, model: DbtModel, column: str
+    ) -> list[_HubInfo | _LinkInfo]:
+        """The imported Hubs and Links a satellite's relationships tests on
+        ``column`` reference."""
+        names = {
+            self.index.models[target].name
+            for target in self.index.referenced(model.unique_id, column)
+            if target in self.index.models
+        }
+        return [
+            *[h for h in self.hubs.values() if h.model.name in names],
+            *[link for link in self.links.values() if link.model.name in names],
+        ]
 
     def _missing_hub(self, model: DbtModel, column: str) -> str | None:
         """Why the model a link's relationships test references on ``column``
@@ -2171,6 +2379,28 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                     if link_info.link.hashkey_name.lower() == lowered
                 ],
             ]
+            tested = self._tested_parents(model, parent)
+            if len(tested) == 1 and not any(tested[0] is c for c in candidates):
+                hashed = stage.hashkey(parent)
+                named = candidates[0] if len(candidates) == 1 else None
+                if self._test_wins(
+                    model,
+                    parent,
+                    named=(
+                        None
+                        if named is None
+                        else (
+                            named.hub.physical_name
+                            if isinstance(named, _HubInfo)
+                            else named.link.physical_name
+                        )
+                    ),
+                    tested=tested[0],
+                    width=None if hashed is None else len(hashed),
+                    what=f"Satellite '{model.name}':",
+                    parameter="parent_hashkey",
+                ):
+                    candidates = list(tested)
             if not candidates:
                 role_hubs = [
                     h
@@ -2210,7 +2440,12 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                     if not candidates
                     else f"several Hubs or Links have '{wanted}'"
                 )
-                + "; the satellite is left out",
+                + "; the satellite is left out"
+                + (
+                    self._stage_hint([stage], wanted)
+                    if satellite_type != "reference" and not candidates
+                    else ""
+                ),
                 parameter=parameter,
             )
             return None
@@ -2393,7 +2628,9 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                 "satellite has; it is left out",
             )
             return
-        self._parent_loads_from(model, stage, parent)
+        self._parent_loads_from(
+            model, stage, parent, column=str(params.get("parent_hashkey") or "")
+        )
         self.domain.satellites[name] = satellite
         self._sats_by_model[model.name] = name
         self._models_of[("satellite", name)] = [model]
@@ -2415,7 +2652,12 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
             self._single_batch_tables.add(stage.identifier)
 
     def _parent_loads_from(
-        self, model: DbtModel, stage: _Stage, parent: tuple[str, str]
+        self,
+        model: DbtModel,
+        stage: _Stage,
+        parent: tuple[str, str],
+        *,
+        column: str = "",
     ) -> None:
         """A satellite's parent Hub loads from the satellite's stage too.
 
@@ -2446,6 +2688,10 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
             return
         hashkey = str(hub.hub.hashkey_name or "")
         hashed = stage.hashkey(hashkey) if hashkey else None
+        if hashed is None and column:
+            # The satellite's own name for it (a role, spec D51)
+            hashed = stage.hashkey(column)
+            hashkey = column if hashed is not None else hashkey
         keys = hub.business_keys
         if hashed is None or len(hashed) != len(keys):
             self._issue(
@@ -3074,16 +3320,23 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
     def _report_unmapped(self) -> None:
         self._report_left_out()
         among = self._among_the_vault()
+        first_macro = _first_macro_call(self.index.artifacts.project_macros())
+        by_macro: dict[str, list[DbtModel]] = {}
         for model in self.index.models.values():
             if model.unique_id in self._mapped or model.call is not None:
                 continue
             if model.unique_id in self.index.left_out:
                 continue  # reported per folder
-            if model.capture is not None and (
-                model.capture.error or model.capture.package_calls
-            ):
-                continue  # already reported: render failed, macro unsupported
+            if model.reported:
+                continue  # render failed, macro unsupported
             where = among.get(model.unique_id)
+            macro = first_macro(str(model.node.get("raw_code") or ""))
+            # One note per project macro (spec D50): the project's own version
+            # of a datavault4dbt macro wherever it's called, another macro
+            # among the Data Vault models
+            if macro is not None and (macro in ENTITY_MACROS or where is not None):
+                by_macro.setdefault(macro, []).append(model)
+                continue
             if where is not None:
                 self._issue(
                     model,
@@ -3104,6 +3357,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                 f"Model '{model.name}' has no Data Vault call TurboVault maps: it "
                 "stays in the dbt project",
             )
+        self._report_by_macro(by_macro)
         for model in self.index.models.values():
             if model.call is None or model.unique_id in self._mapped:
                 continue
