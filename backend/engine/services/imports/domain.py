@@ -325,6 +325,9 @@ class DSatelliteColumn:
     # Position in the hash diff where it differs from the column order. None
     # keeps what the column has; CLEAR empties it (hashed in column order).
     hashdiff_sort_order: Any = None
+    # Quotes a standard satellite's payload writes around the name (brackets,
+    # double_quotes, backticks; spec D49). None keeps it; "" clears it.
+    payload_quoting: str | None = None
 
 
 @dataclass(slots=True)

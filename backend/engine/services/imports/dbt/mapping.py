@@ -43,6 +43,7 @@ from engine.services.imports.dbt.conventions import (
 )
 from engine.services.imports.dbt.datavault4dbt import (
     as_list,
+    column_name,
     flag,
     normalize_derived_columns,
     normalize_hashdiff,
@@ -1362,8 +1363,11 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         """A column of a table in the table's spelling; added when unknown.
 
         With ``stage``, derived and prejoined columns of the stage count too.
+        A name in identifier quotes (``[from]``) names the column without
+        them (spec D49).
         """
-        key = str(column).lower()
+        column = column_name(column)
+        key = column.lower()
         if stage is not None:
             if table.derived_columns and key in table.derived_columns:
                 return table.derived_columns[key].name
@@ -1448,7 +1452,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         reference = call.macro == "ref_hub"
         params = call.params
         key_names = [
-            str(k)
+            column_name(k)
             for k in as_list(params.get("ref_keys" if reference else "business_keys"))
         ]
         hashkey = None if reference else self._plain_value(model, "hashkey")
@@ -1496,7 +1500,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         )
         for position, (source, stage) in enumerate(sources):
             stage_keys = [
-                str(c)
+                column_name(c)
                 for c in as_list(source.get("ref_keys" if reference else "bk_columns"))
             ] or key_names
             if len(stage_keys) != len(key_names):
@@ -1530,7 +1534,9 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
 
         for i, name in enumerate(as_list(params.get("additional_columns"))):
             column = DHubColumn(
-                name=str(name), column_type="additional_column", sort_order=i + 1
+                name=column_name(name),
+                column_type="additional_column",
+                sort_order=i + 1,
             )
             for _source, stage in sources:
                 column.source_mappings.append(
@@ -1587,7 +1593,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         params = call.params
         non_historized = call.macro == "nh_link"
         link_hashkey = self._plain_value(model, "link_hashkey")
-        foreign = [str(fk) for fk in as_list(params.get("foreign_hashkeys"))]
+        foreign = [column_name(fk) for fk in as_list(params.get("foreign_hashkeys"))]
         # A non-historized link may have no foreign hash keys: one recording
         # transactions on their own connects no hub, and its hash key hashes
         # columns of its own (imported below as its dependent child keys).
@@ -1603,7 +1609,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                 "link", model.name, "invalid_configuration", hashkey=link_hashkey
             )
             return
-        payload = [str(c) for c in as_list(params.get("payload"))]
+        payload = [column_name(c) for c in as_list(params.get("payload"))]
         defaults = {
             "fk_columns": foreign,
             "link_hk": link_hashkey,
@@ -2139,7 +2145,9 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         """(parent name, "hub" | "link") of a Satellite, or None (reported)."""
         params = model.call.params
         if satellite_type == "reference":
-            keys = [str(k).lower() for k in as_list(params.get("parent_ref_keys"))]
+            keys = [
+                column_name(k).lower() for k in as_list(params.get("parent_ref_keys"))
+            ]
             candidates = [
                 h
                 for h in self.hubs.values()
@@ -2290,11 +2298,13 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         columns: list[DSatelliteColumn] = []
         yaml_columns = model.yaml_columns()
         ma_keys = (
-            [str(k) for k in as_list(params.get("src_ma_key"))]
+            [column_name(k) for k in as_list(params.get("src_ma_key"))]
             if satellite_type == "multi_active"
             else []
         )
-        entries = [{"column": k, "alias": k, "ma": True} for k in ma_keys] + [
+        entries = [
+            {"column": k, "alias": k, "quoting": "", "ma": True} for k in ma_keys
+        ] + [
             {**entry, "ma": False}
             for entry in normalize_payload(params.get("src_payload"))
         ]
@@ -2332,6 +2342,11 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
                     ),
                     sort_order=position + 1,
                     hashdiff_sort_order=CLEAR,
+                    # Only sat_v0 writes its payload as given: the other
+                    # macros quote names themselves (spec D49)
+                    payload_quoting=(
+                        entry["quoting"] if satellite_type == "standard" else ""
+                    ),
                 )
             )
         if hashed and satellite_type != "non_historized":
@@ -2680,7 +2695,7 @@ class _Mapper(BusinessVaultMapping, ProjectSettingsMapping, SourcePropertiesMapp
         )
         entity.effectivity_disable_hwm = flag(params, "eff_sat_v0", "disable_hwm")
         entity.effectivity_additional_columns = [
-            str(c) for c in as_list(params.get("additional_columns"))
+            column_name(c) for c in as_list(params.get("additional_columns"))
         ] or CLEAR
         derived = satellite_pattern(
             self.config.effectivity_satellite_naming,

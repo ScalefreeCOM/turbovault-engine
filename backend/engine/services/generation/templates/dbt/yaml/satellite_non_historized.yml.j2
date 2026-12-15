@@ -1,4 +1,5 @@
 [# Non-Historized Satellite YAML Schema Template #]
+[# The parent hash key's tests: not_null, and a relationships test on the parent (its arguments placed as test_arguments says) #]
 version: 2
 
 models:
@@ -12,6 +13,7 @@ models:
 [% if generate_tests %]
         data_tests:
           - not_null
+[[ [relationships_test(parent_entity, parent_hashkey, test_arguments)] | yaml_block(10) ]]
 [% endif %]
 [% for column in columns %]
       - name: [[ (column.target_column_name if column.target_column_name else column.source_column) | yaml_scalar ]]

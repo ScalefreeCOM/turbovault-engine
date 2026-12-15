@@ -90,17 +90,23 @@ class SourcePropertiesMapping:
         return version is not None and version >= (1, 10)
 
     @property
-    def _arguments_nested(self) -> bool:
-        """Whether the project's dbt expects a generic test's arguments under
-        ``arguments:`` (its flag, on by default from dbt 1.12). Top-level
-        arguments work with every version."""
+    def _arguments_flag(self) -> bool | None:
+        """The project's ``require_generic_test_arguments_property`` flag."""
         flags = (self.artifacts.dbt_project or {}).get("flags")
         flag = (
             flags.get("require_generic_test_arguments_property")
             if isinstance(flags, dict)
             else None
         )
-        if isinstance(flag, bool):
+        return flag if isinstance(flag, bool) else None
+
+    @property
+    def _arguments_nested(self) -> bool:
+        """Whether the project's dbt expects a generic test's arguments under
+        ``arguments:`` (its flag, on by default from dbt 1.12). Top-level
+        arguments work with every version."""
+        flag = self._arguments_flag
+        if flag is not None:
             return flag
         version = _version(self.artifacts.dbt_version)
         return version is not None and version >= (1, 12)
@@ -269,6 +275,24 @@ class SourcePropertiesMapping:
         return "" if not path or self._written_by_turbovault(path) else path
 
     # -- project settings -------------------------------------------------------
+
+    def _suggest_test_arguments(self) -> None:
+        """``test_arguments: nested`` where the project's dbt expects a
+        generic test's arguments under ``arguments:`` (the generated
+        relationships tests' ``to`` and ``field``)."""
+        if not self.artifacts.dbt_version and self._arguments_flag is None:
+            return
+        flag = self._arguments_flag
+        self._suggest(
+            "test_arguments",
+            "nested" if self._arguments_nested else "top_level",
+            self.config.test_arguments,
+            origin=(
+                f"the project sets require_generic_test_arguments_property: {flag}"
+                if flag is not None
+                else f"dbt {self.artifacts.dbt_version}"
+            ),
+        )
 
     def _suggest_source_columns(self) -> None:
         """``source_columns: described`` where most of the project's source

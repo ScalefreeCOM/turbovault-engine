@@ -203,12 +203,14 @@ patterns or from stored [model outputs](../04_concepts/01_domain-model.md#101-mo
 from the variables below rather than build names itself (e.g.
 `[[ satellite_name ]]_v0`), or its output refers to models that don't exist.
 
-Every dbt model template receives two helpers and the project's tests setting:
+Every dbt model template receives three helpers and the project's tests settings:
 
 | Helper | Writes |
 |---|---|
 | `[[ model_config(materialized=..., tags=[...]) ]]` | The model's `{{ config(...) }}` block. The arguments are the template's defaults; the model's stored settings override them (`materialized`, `alias`, `schema`, `database`, then further keys as stored). Stored tags are added to the default tags, which the project setting `add_default_tags` turns off. A model outside its layer's folder gets the layer's schema and materialization. Writes nothing when there is nothing to set. |
 | `[[ model_tags([...]) ]]` | The model's tags as a YAML list for its `.yml`: the default ones given here, plus its stored tags. |
+| `[[ [relationships_test('customer_h', 'hk_customer_h', test_arguments)] \| yaml_block(10) ]]` | A `relationships` test on the model `customer_h`'s column `hk_customer_h`, its `to` and `field` placed as `test_arguments` says. |
+| `test_arguments` | Where tests' arguments go (setting `output.test_arguments`): `top_level` (default, every dbt version) or `nested` under `arguments:` (dbt 1.12+). |
 | `generate_tests` | Whether the project generates tests (setting `output.generate_tests`, default on). The bundled YAML templates write each `data_tests:` block inside `[% if generate_tests %]`; a custom YAML template should too, or it writes its tests regardless. A Satellite's v1 view has no tests of its own: its v0 table's cover the same rows. |
 
 Names and references hold the resolved model names:

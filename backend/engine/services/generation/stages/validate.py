@@ -59,6 +59,7 @@ _LEGACY_CODE_MAP: dict[str, str] = {
     "SAT_002": "validate.satellite.no_stage",
     "SAT_003": "validate.satellite.no_columns",
     "SAT_004": "validate.satellite.no_hashdiff",
+    "SAT_005": "validate.satellite.payload_reserved_word",
     "PIT_001": "validate.pit.no_satellites",
     "PIT_002": "validate.pit.no_snapshot_logic",
     "PIT_003": "validate.pit.no_tracked_entity",

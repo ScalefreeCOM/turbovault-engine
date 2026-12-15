@@ -52,18 +52,14 @@ PLACEHOLDER_PROFILE = """{name}:
       threads: 1
 """
 
-# The sample's own name clashes. Two Hubs share the hash key
-# HK_NATION_REGION_H: a Link on it can't tell them apart in dbt, so the import
-# leaves it out. That Link and another share the hash key name
-# HK_nation_test_link_l (validate.stage.duplicate_hashkey): the nation stage
-# computes it for the first, and the other Link comes back with its columns.
+# The sample's own name clash: two Links share the hash key name
+# HK_nation_test_link_l (validate.stage.duplicate_hashkey). The nation stage
+# computes it for one of them, and the other comes back with its columns.
+# (Two Hubs share the hash key HK_NATION_REGION_H: the relationships test
+# TurboVault writes on a Link's column tells the import which one it means.)
 KNOWN_DIFFERENCES = {
-    "models/30_raw_vault/region/nation_test_bkcc_link.sql",
-    "models/30_raw_vault/region/nation_test_bkcc_link.yml",
     "models/30_raw_vault/region/nation_test_link.sql",
     "models/30_raw_vault/region/nation_test_link.yml",
-    "models/20_staging/tpch/stg__tpch__nation.sql",
-    "models/20_staging/tpch/stg__tpch__nation.yml",
 }
 
 
@@ -133,7 +129,10 @@ def test_a_generated_project_comes_back_as_it_was(django_setup, tmp_path):
         SqliteSource,
         import_metadata,
     )
-    from engine.services.runtime_config import EngineRuntimeConfig
+    from engine.services.runtime_config import (
+        EngineRuntimeConfig,
+        resolve_runtime_config,
+    )
 
     profiles = profiles_dir(tmp_path)
 
@@ -166,17 +165,30 @@ def test_a_generated_project_comes_back_as_it_was(django_setup, tmp_path):
         runtime_config=config,
     )
     errors = {(i.code, i.message.split(":")[0]) for i in report.issues}
-    assert {e for e in errors if e[0].startswith("dbt.link")} == {
-        ("dbt.link_hub_ambiguous", "Link 'nation_test_bkcc_link'")
-    }
-    assert not [i for i in report.issues if i.severity == "error"][1:]
+    assert not {e for e in errors if e[0].startswith("dbt.link")}
+    assert not [i for i in report.issues if i.severity == "error"]
     second = tmp_path / "second"
     result = generate(
         project=copy, output_type="dbt", output_path=second, runtime_config=config
     )
     assert result.status == "success", result.issues
 
-    before, after = _files(first), _files(second)
+    # The import suggests what the parsing dbt reads (spec D48): from dbt 1.12
+    # on, a generic test's arguments under ``arguments:``
+    expected = first
+    if config.test_arguments != "top_level":
+        expected = tmp_path / "expected"
+        result = generate(
+            project=original,
+            output_type="dbt",
+            output_path=expected,
+            runtime_config=resolve_runtime_config(original, None).with_settings(
+                {"test_arguments": config.test_arguments}
+            ),
+        )
+        assert result.status == "success", result.issues
+
+    before, after = _files(expected), _files(second)
     differing = {
         name
         for name in before.keys() | after.keys()

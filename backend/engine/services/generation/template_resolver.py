@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import yaml
 from jinja2 import Environment, FileSystemLoader, Template, select_autoescape
@@ -25,7 +25,11 @@ from engine.services.generation.python_literals import (
     py_literal,
     py_source_models_filter,
 )
-from engine.services.naming import needs_identifier_quoting, technical_name
+from engine.services.naming import (
+    needs_identifier_quoting,
+    quote_identifier,
+    technical_name,
+)
 
 
 def _default_model_config(**defaults) -> Markup:
@@ -284,6 +288,23 @@ def config_literal(value: object) -> Markup:
     return Markup(repr(value))
 
 
+def relationships_test(
+    model: str, field: str, test_arguments: str = "top_level"
+) -> dict[str, Any]:
+    """A ``relationships`` test entry (for ``yaml_block``): the column's
+    values must exist in *field* of the dbt model *model*.
+
+    *test_arguments* places ``to`` and ``field``: ``top_level`` (every dbt
+    version; dbt 1.10+ warns that it is deprecated) or ``nested`` under
+    ``arguments:`` (dbt 1.12+, or a project that sets
+    ``require_generic_test_arguments_property``).
+    """
+    arguments = {"to": f"ref('{model}')", "field": field}
+    if test_arguments == "nested":
+        return {"relationships": {"arguments": arguments}}
+    return {"relationships": arguments}
+
+
 def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     """Build the Jinja2 environment shared by template rendering and validation.
 
@@ -297,7 +318,8 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     ``config_literal`` / ``yaml_json`` for custom config values in SQL / YAML,
     ``jinja_string`` for names passed to dbt macros, ``technical_name`` for
     names derived from display names (tags), ``needs_identifier_quoting`` for
-    source names that only work quoted, and the ``py``, ``py_dict``,
+    source names that only work quoted, ``quote_identifier`` for a name in
+    the identifier quotes of a style (``[from]``), and the ``py``, ``py_dict``,
     ``py_hashed_columns`` and ``py_source_models`` filters for writing Python
     literals into SQLMesh model files.
 
@@ -309,7 +331,9 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
 
     The global ``generate_tests`` tells YAML templates whether to write the
     models' tests: generation passes the project's setting, anyone else
-    rendering a template gets tests.
+    rendering a template gets tests. ``relationships_test(model, field,
+    test_arguments)`` builds a relationships test entry; ``test_arguments``
+    (generation passes the project's setting) says where its arguments go.
     """
     environment = Environment(
         loader=loader,
@@ -334,6 +358,7 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     environment.filters["jinja_string"] = jinja_string
     environment.filters["technical_name"] = technical_name
     environment.filters["needs_identifier_quoting"] = needs_identifier_quoting
+    environment.filters["quote_identifier"] = quote_identifier
     environment.filters["py"] = py_literal
     environment.filters["py_dict"] = py_dict_filter
     environment.filters["py_hashed_columns"] = py_hashed_columns_filter
@@ -341,6 +366,8 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     environment.globals["model_config"] = _default_model_config
     environment.globals["model_tags"] = _default_model_tags
     environment.globals["generate_tests"] = True
+    environment.globals["relationships_test"] = relationships_test
+    environment.globals["test_arguments"] = "top_level"
     return environment
 
 

@@ -615,6 +615,7 @@ def _project_export_to_domain(export: ProjectExport) -> DomainModel:
                     include_in_delta_detection=col_def.include_in_delta_detection,
                     sort_order=i + 1,
                     hashdiff_sort_order=_optional(col_def, "hashdiff_sort_order"),
+                    payload_quoting=_text(col_def, "payload_quoting"),
                 )
             )
         model.satellites[sat_def.satellite_name] = sat

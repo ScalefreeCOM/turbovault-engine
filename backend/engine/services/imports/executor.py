@@ -1971,6 +1971,7 @@ class _Executor:
                         description=col_d.description,
                         column_sort_order=col_d.sort_order,
                         hashdiff_sort_order=col_d.hashdiff_sort_order,
+                        payload_quoting=col_d.payload_quoting,
                     ),
                 },
                 existing=existing_columns.get(staging.pk),

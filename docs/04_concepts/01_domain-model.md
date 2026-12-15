@@ -651,6 +651,7 @@ Maps source columns into a satellite, with extra semantics.
 | target_column_name           | string     |          | Optional target column name for renaming; default is the physical source column name.                                       |
 | target_column_transformation | string     |          | Optional transformation expression used to derive this column (e.g. placeholders, functions, or COALESCE-like expressions). |
 | target_column_datatype | string |  | Data type of the transformed value, needed by datavault4dbt for an expression. Defaults to the source column's data type. |
+| payload_quoting | string |  | Standard satellites: the quotes the payload writes around the column's name, for a name that is a reserved word on the warehouse: `brackets` (`[from]`, SQL Server and other T-SQL warehouses), `double_quotes`, `backticks`; empty: none (default). datavault4dbt's `sat_v0` writes its payload as given on every warehouse but Snowflake; its other macros quote names themselves. Importing a dbt project fills it from the satellite's `src_payload` (spec D49). |
 | description                  | string     |          | Optional description; inherits the source column's when empty. |
 | created_at                   | datetime   | ✓       | Timestamp when the record was created.                                                                                      |
 | updated_at                   | datetime   | ✓       | Timestamp when the record was last updated.                                                                                 |

@@ -86,6 +86,7 @@ Pre-generation validation catches common errors before generating files:
 |--------|------|------|
 | Hub | No source tables defined | HUB_003 |
 | Satellite | No payload columns | SAT_003 |
+| Satellite (standard) | Payload column named like an SQL reserved word, without payload quoting | SAT_005 |
 | Model | SQL generated but YAML missing | YML_001 |
 
 ### Validation Modes
@@ -115,6 +116,33 @@ To skip v1 generation:
 ```bash
 turbovault generate --project "My Project" --no-v1-satellites
 ```
+
+`sat_v0` writes its payload as given on every warehouse but Snowflake. A
+payload column named like a reserved word (`from`, `to`) needs quotes there:
+set the satellite column's payload quoting (`brackets` on SQL Server and
+other T-SQL warehouses, `double_quotes` on most others, `backticks`), and the v0 model lists
+it as `- "[from]"`. The other models name it as it is; datavault4dbt quotes
+names itself there.
+
+## Tests
+
+With `output.generate_tests` on (the default), each model's YAML file tests it:
+
+- `unique` and `not_null` on a Hub's and a Link's hash key (and the keys of
+  PITs and snapshot controls); `not_null` on a Link's foreign hash keys and a
+  Satellite's parent hash key (a reference Satellite's reference keys);
+- `relationships` on a Link's foreign hash keys, to the Hub's hash key; on a
+  Satellite's parent hash key, to its Hub or Link; on a reference Satellite's
+  reference keys, to the reference Hub.
+
+`output.test_arguments` places a test's arguments (`to`, `field`):
+
+| Value | Written | dbt |
+|-------|---------|-----|
+| `top_level` (default) | `relationships: {to: ..., field: ...}` | every version; 1.10+ warns that it is deprecated |
+| `nested` | `relationships: {arguments: {to: ..., field: ...}}` | 1.12+; 1.10 and 1.11 with the flag `require_generic_test_arguments_property` |
+
+Importing a dbt project suggests the value its dbt version or flag expects.
 
 ## Custom Templates
 

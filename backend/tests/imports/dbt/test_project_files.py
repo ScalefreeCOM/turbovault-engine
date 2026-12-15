@@ -414,6 +414,12 @@ def test_test_arguments_where_the_dbt_version_reads_them(
     body = test["dbt_utils.expression_is_true"]
     assert ("arguments" in body) is nested
     assert body.get("arguments", body)["expression"] == "length(email) > 3"
+    # The generated relationships tests follow the same rule
+    found = domain.project_settings.found["test_arguments"]
+    assert found.value == ("nested" if nested else "top_level")
+    from engine.services.project_config import setting_location
+
+    assert setting_location("test_arguments") == ("output", "test_arguments")
 
 
 def test_before_dbt_1_10_properties_are_top_level(tmp_path):

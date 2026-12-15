@@ -528,6 +528,7 @@ class ProjectSettingsMapping:
         self._suggest_folders()
         self._suggest_dbt_project()
         self._suggest_source_columns()
+        self._suggest_test_arguments()
         return ProjectSettings(suggestions=self._suggestions, found=self._found)
 
     def _suggest(

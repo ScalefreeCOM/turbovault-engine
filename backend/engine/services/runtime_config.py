@@ -132,6 +132,8 @@ class EngineRuntimeConfig:
     # Which columns of a source table its dbt source lists: all, or described
     # (those with a description or a test)
     source_columns: str = "all"
+    # Where generated tests' arguments go: top_level or nested (arguments:)
+    test_arguments: str = "top_level"
 
     # Opt-in profiles.yml. `profiles` maps a profile name to
     # `{"target": ..., "outputs": {<target>: {"type": <adapter>, ...}}}` and is
@@ -260,6 +262,7 @@ class EngineRuntimeConfig:
             generate_tests=config.output.generate_tests,
             model_yaml=dict(config.output.model_yaml),
             source_columns=config.output.source_columns,
+            test_arguments=config.output.test_arguments,
             generate_dbml=config.output.generate_dbml,
             sqlmesh_dialect=sm.dialect,
             sqlmesh_gateway=sm.gateway,
