@@ -1,21 +1,30 @@
 [# Snapshot Control V1 Model YAML Schema Template #]
 [# v1_name: the model's name, as its SQL file is named #]
+[# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
+[# default_descriptions: describe what has no stored description; #]
+[# data_tests(column, ...): the tests output.tests keeps #]
 version: 2
 
 models:
   - name: [[ v1_name ]]
+[% if default_descriptions %]
     description: "Snapshot control logic (retention patterns)"
+[% endif %]
     config:
       tags: [[ model_tags(['snapshot_control', 'control']) ]]
     columns:
-      - name: [[ sdts_alias or 'sdts' ]]
+      - name: [[ sdts_alias or dv_columns.sdts ]]
+[% if default_descriptions %]
         description: "Snapshot date timestamp"
-[% if generate_tests %]
+[% endif %]
+[% set column_tests = data_tests('snapshot_date', 'unique', 'not_null') %]
+[% if column_tests %]
         data_tests:
-          - unique
-          - not_null
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
 [% for column in log_logic_columns %]
       - name: [[ column.name ]]
+[% if default_descriptions %]
         description: "Snapshot logic: [[ column.intervals | map(attribute='name') | join(', ') ]]"
+[% endif %]
 [% endfor %]

@@ -1,29 +1,44 @@
 [# Reference Satellite YAML Schema Template #]
+[# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
+[# default_descriptions: describe what has no stored description; #]
+[# data_tests(column, ...): the tests output.tests keeps #]
 version: 2
 
 models:
   - name: [[ satellite_name ]]
+[% if description or default_descriptions %]
     description: [[ (description or ("Reference satellite for " ~ parent_entity)) | yaml_quote ]]
+[% endif %]
     config:
       tags: [[ model_tags(['satellite', 'reference', 'raw_vault', (group | technical_name) if group else none]) ]]
     columns:
 [# Each reference key's tests: not_null, and a relationships test on the reference hub's column #]
 [% for bk in parent_business_keys %]
       - name: [[ bk | yaml_scalar ]]
+[% if default_descriptions %]
         description: "Parent reference key"
-[% if generate_tests %]
+[% endif %]
+[% set column_tests = data_tests('parent_key', 'not_null', relationships_test(parent_entity, bk, test_arguments)) %]
+[% if column_tests %]
         data_tests:
-          - not_null
-[[ [relationships_test(parent_entity, bk, test_arguments)] | yaml_block(10) ]]
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
 [% endfor %]
       - name: [[ hashdiff_name ]]
+[% if default_descriptions %]
         description: "Hash diff for change detection"
+[% endif %]
 [% for column in columns %]
       - name: [[ (column.target_column_name if column.target_column_name else column.source_column) | yaml_scalar ]]
+[% if column.description or column.source_description or default_descriptions %]
         description: [[ (column.description or column.source_description or "Payload column") | yaml_quote ]]
+[% endif %]
 [% endfor %]
-      - name: ldts
+      - name: [[ dv_columns.ldts ]]
+[% if default_descriptions %]
         description: "Load date timestamp"
-      - name: rsrc
+[% endif %]
+      - name: [[ dv_columns.rsrc ]]
+[% if default_descriptions %]
         description: "Record source"
+[% endif %]

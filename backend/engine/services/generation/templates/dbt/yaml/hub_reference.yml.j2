@@ -1,23 +1,36 @@
 [# Reference Hub Model YAML Schema Template #]
+[# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
+[# default_descriptions: describe what has no stored description; #]
+[# data_tests(column, ...): the tests output.tests keeps #]
 version: 2
 
 models:
   - name: [[ hub_name ]]
+[% if description or default_descriptions %]
     description: [[ (description or ("Reference hub for " ~ hub_name)) | yaml_quote ]]
+[% endif %]
     config:
       tags: [[ model_tags(['hub', 'reference', 'raw_vault', (group | technical_name) if group else none]) ]]
     columns:
+[# A key is unique on its own only where it is the hub's one key #]
 [% for bk in business_key_columns %]
       - name: [[ bk | yaml_scalar ]]
 [% set docs = column_descriptions.get(bk) %]
-        description: [[ (((docs.description or docs.source_description) if docs else none) or "Business key column") | yaml_quote ]]
-[% if generate_tests %]
+[% set text = (docs.description or docs.source_description) if docs else none %]
+[% if text or default_descriptions %]
+        description: [[ (text or "Business key column") | yaml_quote ]]
+[% endif %]
+[% set column_tests = data_tests('business_key', 'unique' if business_key_columns | length == 1 else none, 'not_null') %]
+[% if column_tests %]
         data_tests:
-          - unique
-          - not_null
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
 [% endfor %]
-      - name: ldts
+      - name: [[ dv_columns.ldts ]]
+[% if default_descriptions %]
         description: "Load date timestamp"
-      - name: rsrc
+[% endif %]
+      - name: [[ dv_columns.rsrc ]]
+[% if default_descriptions %]
         description: "Record source"
+[% endif %]

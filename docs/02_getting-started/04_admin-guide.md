@@ -203,7 +203,7 @@ patterns or from stored [model outputs](../04_concepts/01_domain-model.md#101-mo
 from the variables below rather than build names itself (e.g.
 `[[ satellite_name ]]_v0`), or its output refers to models that don't exist.
 
-Every dbt model template receives three helpers and the project's tests settings:
+Every dbt model template receives these helpers and the project's tests and YAML settings:
 
 | Helper | Writes |
 |---|---|
@@ -211,7 +211,11 @@ Every dbt model template receives three helpers and the project's tests settings
 | `[[ model_tags([...]) ]]` | The model's tags as a YAML list for its `.yml`: the default ones given here, plus its stored tags. |
 | `[[ [relationships_test('customer_h', 'hk_customer_h', test_arguments)] \| yaml_block(10) ]]` | A `relationships` test on the model `customer_h`'s column `hk_customer_h`, its `to` and `field` placed as `test_arguments` says. |
 | `test_arguments` | Where tests' arguments go (setting `output.test_arguments`): `top_level` (default, every dbt version) or `nested` under `arguments:` (dbt 1.12+). |
-| `generate_tests` | Whether the project generates tests (setting `output.generate_tests`, default on). The bundled YAML templates write each `data_tests:` block inside `[% if generate_tests %]`; a custom YAML template should too, or it writes its tests regardless. A Satellite's v1 view has no tests of its own: its v0 table's cover the same rows. |
+| `[% set column_tests = data_tests('hash_key', 'unique', 'not_null') %]` | The tests of a column, as a list for `yaml_block`: those given, without the ones the project turns off. The first argument is the column kind (`hash_key`, `business_key`, `foreign_key`, `parent_key`, `dimension_key`, `snapshot_date`); a test is a name or a test mapping such as `relationships_test(...)`, and `none` is skipped. A test is off where `output.tests` sets `<kind>_<test>` to false, and every test is off with `output.generate_tests` off. The bundled YAML templates write `data_tests:` only when the list isn't empty. |
+| `generate_tests` | Whether the project generates tests (setting `output.generate_tests`, default on). `data_tests(...)` already returns nothing when it is off; a custom YAML template that writes its tests itself should check it, or it writes them regardless. A Satellite's v1 view has no tests of its own: its v0 table's cover the same rows. |
+| `generated_tests` | The project's `output.tests` mapping, e.g. `{'hash_key_not_null': false}` (tests left out are on). |
+| `dv_columns` | The names of the columns datavault4dbt adds, from the project's datavault4dbt variables, else datavault4dbt's defaults: `dv_columns.ldts`, `.rsrc`, `.ledts`, `.sdts`, `.is_current`, `.is_active`, `.stg`. |
+| `default_descriptions` | Whether to describe a model or column without a stored description with a generic text (setting `output.default_descriptions`, default on). The bundled YAML templates write those descriptions inside `[% if default_descriptions %]`. |
 
 Names and references hold the resolved model names:
 

@@ -1,44 +1,63 @@
 [# Link Model YAML Schema Template #]
+[# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
+[# default_descriptions: describe what has no stored description; #]
+[# data_tests(column, ...): the tests output.tests keeps #]
 version: 2
 
 models:
   - name: [[ link_name ]]
+[% if description or default_descriptions %]
     description: [[ (description or (('Standard' if link_type == 'standard' else 'Non-Historized') ~ " link for " ~ link_name)) | yaml_quote ]]
+[% endif %]
     config:
       tags: [[ model_tags(['link', 'raw_vault', (group | technical_name) if group else none]) ]]
     columns:
       - name: [[ hashkey.hashkey_name ]]
+[% if default_descriptions %]
         description: "Link hash key"
-[% if generate_tests %]
+[% endif %]
+[% set column_tests = data_tests('hash_key', 'unique', 'not_null') %]
+[% if column_tests %]
         data_tests:
-          - unique
-          - not_null
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
 [# Each foreign hash key's tests: not_null, and a relationships test on its hub's hash key #]
 [% for fk in foreign_hashkeys %]
       - name: [[ fk | yaml_scalar ]]
+[% if default_descriptions %]
         description: "Foreign key to hub"
-[% if generate_tests %]
-        data_tests:
-          - not_null
-[% for hub in hub_references if hub.hub_hashkey and (hub.hub_hashkey_alias_in_link or hub.hub_hashkey) == fk %]
-[% if loop.first %]
-[[ [relationships_test(hub.hub_name, hub.hub_hashkey, test_arguments)] | yaml_block(10) ]]
 [% endif %]
+[% set reference = namespace(test=none) %]
+[% for hub in hub_references if hub.hub_hashkey and (hub.hub_hashkey_alias_in_link or hub.hub_hashkey) == fk and reference.test is none %]
+[% set reference.test = relationships_test(hub.hub_name, hub.hub_hashkey, test_arguments) %]
 [% endfor %]
+[% set column_tests = data_tests('foreign_key', 'not_null', reference.test) %]
+[% if column_tests %]
+        data_tests:
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
 [% endfor %]
 [% for dck in dependent_child_keys %]
       - name: [[ dck ]]
 [% set docs = column_descriptions.get(dck) %]
-        description: [[ (((docs.description or docs.source_description) if docs else none) or "Dependent child key") | yaml_quote ]]
+[% set text = (docs.description or docs.source_description) if docs else none %]
+[% if text or default_descriptions %]
+        description: [[ (text or "Dependent child key") | yaml_quote ]]
+[% endif %]
 [% endfor %]
 [% for payload in payload_columns %]
       - name: [[ payload | yaml_scalar ]]
 [% set docs = column_descriptions.get(payload) %]
-        description: [[ (((docs.description or docs.source_description) if docs else none) or "Payload column") | yaml_quote ]]
+[% set text = (docs.description or docs.source_description) if docs else none %]
+[% if text or default_descriptions %]
+        description: [[ (text or "Payload column") | yaml_quote ]]
+[% endif %]
 [% endfor %]
-      - name: ldts
+      - name: [[ dv_columns.ldts ]]
+[% if default_descriptions %]
         description: "Load date timestamp"
-      - name: rsrc
+[% endif %]
+      - name: [[ dv_columns.rsrc ]]
+[% if default_descriptions %]
         description: "Record source"
+[% endif %]

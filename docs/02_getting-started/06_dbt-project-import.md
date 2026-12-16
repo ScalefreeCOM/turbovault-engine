@@ -142,9 +142,10 @@ The folder holds a dbt project whose `dbt_project.yml` TurboVault didn't write, 
 - **writes its models, their YAML and the source definitions.** The first time, the report notes the project's
   own files it replaced. Source tables only the project's own models read, such as a pre-stage's source, are
   kept in `<file>__kept.yml` next to the sources file TurboVault replaced.
-- **keeps `dbt_project.yml`, `packages.yml` and `profiles.yml`.** The project's folder settings apply. A model
-  carries its layer's schema and materialization in `config()` where those give it none. The report lists any
-  package or variable the models need that the project lacks.
+- **keeps `dbt_project.yml`, `packages.yml` and `profiles.yml`.** The project's folder settings apply. A model in a
+  folder they don't configure carries its layer's schema and materialization in `config()`. The report lists any
+  package or variable the models need that the project lacks, and folders that build models otherwise than their
+  layer's materialization says (`render.project_materialization_differs`).
 - **reports models, model YAML and source tables the project defines twice.** dbt needs one of each, so remove
   the other.
 - **records the files it wrote** in `.turbovault/generated.json`. Commit it with the project. Later runs report
