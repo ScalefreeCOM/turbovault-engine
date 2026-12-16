@@ -5,6 +5,25 @@ All notable changes to TurboVault Engine will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.28.0...turbovault-engine-v0.29.0) (2026-12-16)
+
+
+### Features
+
+* **generation:** output.default_descriptions turns the generic descriptions off ([7afe82e](https://github.com/ScalefreeCOM/turbovault-engine/commit/7afe82eda91216c1142361d13d829d31c842be99))
+* **generation:** output.tests turns single generated tests off ([7afe82e](https://github.com/ScalefreeCOM/turbovault-engine/commit/7afe82eda91216c1142361d13d829d31c842be99))
+* **generation:** warn when a kept dbt_project.yml's folders build models otherwise than their layer's materialization ([7afe82e](https://github.com/ScalefreeCOM/turbovault-engine/commit/7afe82eda91216c1142361d13d829d31c842be99))
+
+
+### Bug Fixes
+
+* **generation:** YAML files name datavault4dbt's columns as the project's alias variables do ([7afe82e](https://github.com/ScalefreeCOM/turbovault-engine/commit/7afe82eda91216c1142361d13d829d31c842be99))
+
+
+### Performance
+
+* **import:** insert columns together and look staging columns up by table ([#268](https://github.com/ScalefreeCOM/turbovault-engine/issues/268)) ([a89c8df](https://github.com/ScalefreeCOM/turbovault-engine/commit/a89c8df60ea0734ea39fcf3271927e4cf6ea2eb2))
+
 ## [0.28.0](https://github.com/ScalefreeCOM/turbovault-engine/compare/turbovault-engine-v0.27.0...turbovault-engine-v0.28.0) (2026-12-15)
 
 
