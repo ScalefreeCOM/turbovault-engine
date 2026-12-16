@@ -16,6 +16,31 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # Materializations dbt accepts for the layers the generated project configures.
 DbtMaterialization = Literal["table", "view", "incremental", "ephemeral"]
 
+# Each test the generated models' YAML writes, as "<column>_<test>": the keys
+# of output.tests (spec D56).
+GeneratedTest = Literal[
+    # A Hub's or Link's own hash key; not_null also a PIT's tracked hash key
+    "hash_key_unique",
+    "hash_key_not_null",
+    # A Hub's business keys (not_null); a reference Hub's keys (unique only
+    # where it has one)
+    "business_key_unique",
+    "business_key_not_null",
+    # A Link's foreign hash keys; relationships: on its Hub's hash key
+    "foreign_key_not_null",
+    "foreign_key_relationships",
+    # A satellite's parent hash key, a reference satellite's reference keys;
+    # relationships: on the parent
+    "parent_key_not_null",
+    "parent_key_relationships",
+    # A PIT's dimension key
+    "dimension_key_unique",
+    "dimension_key_not_null",
+    # A snapshot control's snapshot date
+    "snapshot_date_unique",
+    "snapshot_date_not_null",
+]
+
 # Models whose own materialization (in their config() block) can be set.
 # The kinds of models that have a .yml file (a pre-stage belongs to the dbt
 # project): the keys of model_yaml.
@@ -651,6 +676,28 @@ class OutputConfiguration(BaseModel):
         description=(
             "Whether the generated models' YAML has dbt tests (data_tests); "
             "a satellite's v1 view never has its own"
+        ),
+    )
+
+    tests: dict[GeneratedTest, bool] = Field(
+        default_factory=dict,
+        description=(
+            "Which of the tests the generated models' YAML writes are on, e.g. "
+            "{hash_key_not_null: false}; tests left out are. Keys: "
+            "<column>_<test> for hash_key, business_key, foreign_key, "
+            "parent_key, dimension_key and snapshot_date columns and the "
+            "unique, not_null and relationships tests (see the "
+            "documentation). generate_tests off turns all off"
+        ),
+    )
+
+    default_descriptions: bool = Field(
+        True,
+        description=(
+            "Whether the generated models' YAML describes a model or column "
+            "without a stored description with a generic text ('Load date "
+            "timestamp', 'Hash key for ...'). Off: only stored descriptions "
+            "are written"
         ),
     )
 

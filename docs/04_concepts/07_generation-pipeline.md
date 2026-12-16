@@ -403,9 +403,11 @@ described` lists only the columns with a description or a test (spec D48).
 the Hub: datavault4dbt takes the Hub's `business_keys` (`ref_keys`) for a
 source that names none.
 
-**Tests.** YAML templates write each model's `data_tests:` inside
-`[% if generate_tests %]`, the project's `output.generate_tests` setting
-(default on). A Satellite's v1 view has none of its own: it repeats its v0
+**Tests.** YAML templates write a column's tests through
+`data_tests(column, *tests)`, which keeps the tests the project generates: none
+with `output.generate_tests` off (default on), and none that `output.tests`
+turns off (`{hash_key_not_null: false}`; the key is the column kind and the
+test, spec D56). A Satellite's v1 view has none of its own: it repeats its v0
 table, whose tests cover the same rows. Besides `unique` and `not_null` on the
 hash keys, a Link's foreign hash keys get a `relationships` test on their
 Hub's hash key, a Satellite's parent hash key one on its parent, and a
@@ -416,6 +418,19 @@ one; `output.test_arguments` places its `to` and `field`: `top_level`
 or `nested` under `arguments:` (dbt 1.12+, earlier only with the flag
 `require_generic_test_arguments_property`). Importing a dbt project suggests
 the one its dbt version or flag expects.
+
+**Column names and descriptions in the YAML.** The columns datavault4dbt adds
+(load date, record source, load end date, snapshot date, is-current and
+is-active flags, a record-tracking satellite's stage column) are named as the
+project's datavault4dbt variables say (`datavault4dbt.ldts_alias`,
+`rsrc_alias`, `ledts_alias`, `sdts_alias`, `is_current_col_alias`,
+`is_active_alias`, `stg_alias`), else with datavault4dbt's defaults; templates
+read them from `dv_columns` (spec D54). An entity's own alias wins. A PIT's
+YAML lists the columns datavault4dbt's `pit` writes: `hk_<model>` and
+`<load date>_<model>` per satellite model it reads, `type` with a PIT type and
+the record source with a custom one. A model or column without a stored
+description gets a generic one unless `output.default_descriptions` is off
+(spec D55).
 
 **Quoted payload names.** datavault4dbt's `sat_v0` writes its payload as
 given on every warehouse but Snowflake; its other macros quote names

@@ -344,6 +344,10 @@ class GenerationConfig:
     # Where generated tests' arguments go: top_level, or nested under
     # arguments: (dbt 1.12+)
     test_arguments: str = "top_level"
+    # Which generated tests are on (spec D56): tests left out are
+    tests: dict[str, bool] = field(default_factory=dict)
+    # Whether YAML describes what has no stored description (spec D55)
+    default_descriptions: bool = True
 
     # Validation mode
     mode: Literal["strict", "lenient"] = "strict"

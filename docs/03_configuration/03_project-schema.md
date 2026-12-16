@@ -309,6 +309,9 @@ dbt project generation and export configuration. All fields are optional — whe
 | `iris_output_dir` | string | No | `exports/iris/` | Override directory for IRiS exports |
 | `create_zip` | boolean | No | `false` | Whether to create a ZIP archive of the generated dbt or SQLMesh project |
 | `export_sources` | boolean | No | `true` | Include source system definitions in export |
+| `generate_tests` | boolean | No | `true` | Whether the generated models' YAML has dbt tests (`data_tests`) |
+| `tests` | mapping | No | `{}` | Turns single generated tests off, e.g. `{hash_key_not_null: false}`; tests left out are on. Keys: `hash_key_unique`, `hash_key_not_null`, `business_key_unique`, `business_key_not_null`, `foreign_key_not_null`, `foreign_key_relationships`, `parent_key_not_null`, `parent_key_relationships`, `dimension_key_unique`, `dimension_key_not_null`, `snapshot_date_unique`, `snapshot_date_not_null` (see [dbt generation](../../backend/docs/06_dbt_generation.md#tests)) |
+| `default_descriptions` | boolean | No | `true` | Whether the generated YAML describes a model or column without a stored description with a generic text ("Load date timestamp", "Hash key for ..."). Off: only stored descriptions are written |
 | `keep_unchanged_files` | boolean | No | `false` | Generating into a dbt project, keep a model file that builds what TurboVault generates in another format: one call of the same datavault4dbt macro with the same parameters (`yaml_metadata` resolved, the macro's defaults applied), the same `config()` arguments, and no SQL of its own. The report counts the kept files (`write.files_kept_unchanged`). Importing a dbt project suggests it |
 
 **Example:**

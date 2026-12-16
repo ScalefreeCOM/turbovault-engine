@@ -25,6 +25,7 @@ from engine.services.generation.python_literals import (
     py_literal,
     py_source_models_filter,
 )
+from engine.services.generation.yaml_columns import DatavaultColumns, data_tests
 from engine.services.naming import (
     needs_identifier_quoting,
     quote_identifier,
@@ -334,6 +335,13 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     rendering a template gets tests. ``relationships_test(model, field,
     test_arguments)`` builds a relationships test entry; ``test_arguments``
     (generation passes the project's setting) says where its arguments go.
+    ``data_tests(column, *tests)`` keeps the tests of a column the project's
+    ``output.tests`` (the global ``generated_tests``) doesn't turn off.
+
+    The global ``dv_columns`` names the columns datavault4dbt adds (``ldts``,
+    ``rsrc``, ...; generation passes the project's variables) and
+    ``default_descriptions`` says whether YAML templates describe what has no
+    stored description (see ``engine.services.generation.yaml_columns``).
     """
     environment = Environment(
         loader=loader,
@@ -368,6 +376,10 @@ def build_jinja_environment(loader: BaseLoader | None = None) -> Environment:
     environment.globals["generate_tests"] = True
     environment.globals["relationships_test"] = relationships_test
     environment.globals["test_arguments"] = "top_level"
+    environment.globals["data_tests"] = data_tests
+    environment.globals["generated_tests"] = {}
+    environment.globals["dv_columns"] = DatavaultColumns()
+    environment.globals["default_descriptions"] = True
     return environment
 
 

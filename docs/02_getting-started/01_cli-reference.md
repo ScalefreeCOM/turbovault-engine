@@ -464,10 +464,11 @@ files:
 
 - TurboVault writes its models, their YAML and the source definitions into the
   project. It doesn't write `dbt_project.yml`, `packages.yml` or `profiles.yml`.
-- The project's folder settings apply. A model carries its layer's schema and
-  materialization in its `config()` where those settings give it none.
+- The project's folder settings apply. A model in a folder they don't
+  configure carries its layer's schema and materialization in its `config()`.
 - The report lists packages and variables the models need and the project
-  lacks.
+  lacks, and folders whose materialization differs from their models' layer
+  setting (or that set none, so dbt builds views).
 - It also reports models, model YAML and source tables the project defines a
   second time. dbt needs one of each: remove the other.
 - When TurboVault replaces a sources file of the project, the source tables it

@@ -1,32 +1,68 @@
 [# PIT Model YAML Schema Template #]
+[# Its columns as datavault4dbt's pit writes them: per satellite model, hk_<model> and <load date>_<model> #]
+[# (satellite_models: the models it reads; exports without them: <name>_v0, as the SQL template) #]
+[# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
+[# default_descriptions: describe what has no stored description; #]
+[# data_tests(column, ...): the tests output.tests keeps #]
 version: 2
 
 models:
   - name: [[ pit_name ]]
+[% if default_descriptions %]
     description: "Point-In-Time table for [[ tracked_entity_name ]]"
+[% endif %]
     config:
       tags: [[ model_tags(['pit', 'business_vault']) ]]
     columns:
+[% if pit_type %]
+      - name: type
+[% if default_descriptions %]
+        description: "PIT type"
+[% endif %]
+[% endif %]
+[% if custom_record_source %]
+      - name: [[ dv_columns.rsrc ]]
+[% if default_descriptions %]
+        description: "Record source"
+[% endif %]
+[% endif %]
       - name: [[ tracked_hashkey ]]
+[% if default_descriptions %]
         description: "Tracked entity hash key"
-[% if generate_tests %]
+[% endif %]
+[% set column_tests = data_tests('hash_key', 'not_null') %]
+[% if column_tests %]
         data_tests:
-          - not_null
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
 [% if dimension_key_column %]
       - name: [[ dimension_key_column ]]
+[% if default_descriptions %]
         description: "Dimension key"
-[% if generate_tests %]
+[% endif %]
+[% set column_tests = data_tests('dimension_key', 'unique', 'not_null') %]
+[% if column_tests %]
         data_tests:
-          - unique
-          - not_null
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
 [% endif %]
-      - name: sdts
+      - name: [[ dv_columns.sdts ]]
+[% if default_descriptions %]
         description: "Snapshot date timestamp"
+[% endif %]
+[% set read = namespace(models=satellite_models | list) %]
+[% if not read.models %]
 [% for sat in satellites %]
-      - name: [[ sat ]]_ldts
-        description: "Load date timestamp for [[ sat ]]"
-      - name: [[ sat ]]_ledts
-        description: "Load end date timestamp for [[ sat ]]"
+[% set read.models = read.models + [sat ~ '_v0'] %]
+[% endfor %]
+[% endif %]
+[% for model in read.models %]
+      - name: hk_[[ model ]]
+[% if default_descriptions %]
+        description: "Hash key in [[ model ]]"
+[% endif %]
+      - name: [[ dv_columns.ldts ]]_[[ model ]]
+[% if default_descriptions %]
+        description: "Load date timestamp in [[ model ]]"
+[% endif %]
 [% endfor %]

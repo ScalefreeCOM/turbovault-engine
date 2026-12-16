@@ -1,27 +1,42 @@
 [# Satellite Model YAML Schema Template #]
 [# The parent hash key's tests: not_null, and a relationships test on the parent (its arguments placed as test_arguments says) #]
+[# dv_columns: the names of datavault4dbt's columns (the project's variables); #]
+[# default_descriptions: describe what has no stored description; #]
+[# data_tests(column, ...): the tests output.tests keeps #]
 version: 2
 
 models:
   - name: [[ satellite_name ]]
+[% if description or default_descriptions %]
     description: [[ (description or ((satellite_type | title) ~ " satellite for " ~ parent_entity)) | yaml_quote ]]
+[% endif %]
     config:
       tags: [[ model_tags(['satellite', satellite_type, 'raw_vault', (group | technical_name) if group else none]) ]]
     columns:
       - name: [[ parent_hashkey ]]
+[% if default_descriptions %]
         description: "Parent entity hash key"
-[% if generate_tests %]
+[% endif %]
+[% set column_tests = data_tests('parent_key', 'not_null', relationships_test(parent_entity, parent_hashkey, test_arguments)) %]
+[% if column_tests %]
         data_tests:
-          - not_null
-[[ [relationships_test(parent_entity, parent_hashkey, test_arguments)] | yaml_block(10) ]]
+[[ column_tests | yaml_block(10) ]]
 [% endif %]
       - name: [[ hashdiff_name ]]
+[% if default_descriptions %]
         description: "Hash diff for change detection"
+[% endif %]
 [% for column in columns %]
       - name: [[ (column.target_column_name if column.target_column_name else column.source_column) | yaml_scalar ]]
+[% if column.description or column.source_description or default_descriptions %]
         description: [[ (column.description or column.source_description or "Payload column") | yaml_quote ]]
+[% endif %]
 [% endfor %]
-      - name: ldts
+      - name: [[ dv_columns.ldts ]]
+[% if default_descriptions %]
         description: "Load date timestamp"
-      - name: rsrc
+[% endif %]
+      - name: [[ dv_columns.rsrc ]]
+[% if default_descriptions %]
         description: "Record source"
+[% endif %]

@@ -211,6 +211,8 @@ _SETTING_LOCATIONS: dict[str, tuple[str, ...]] = {
     "source_columns": ("output", "source_columns"),
     "test_arguments": ("output", "test_arguments"),
     "keep_unchanged_files": ("output", "keep_unchanged_files"),
+    "tests": ("output", "tests"),
+    "default_descriptions": ("output", "default_descriptions"),
 }
 
 
