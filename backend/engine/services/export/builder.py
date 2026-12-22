@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from engine.services.export.model_outputs import (  # noqa: F401 (re-exported)
     V1_SATELLITE_TYPES,
@@ -61,9 +61,22 @@ from engine.services.source_values import ResolvedSourceValues, resolve_table_va
 from engine.services.sql_columns import referenced_columns
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
-    from engine.models import Project, SourceTable, StagingColumn
+    from django.db.models import QuerySet
+
+    from engine.models import (
+        Hub,
+        HubSourceMapping,
+        Link,
+        LinkHubSourceMapping,
+        LinkSourceMapping,
+        PrejoinDefinition,
+        Project,
+        Satellite,
+        SourceTable,
+        StagingColumn,
+    )
 
 # Enough of a staging column to know its name, type and description, whatever
 # kind of column it wraps.
@@ -167,6 +180,133 @@ def _prejoin_origin(staging_column: StagingColumn) -> tuple[str | None, str | No
         return None, None
     target = prejoin_column.prejoin.prejoin_target_table
     return target.physical_table_name, target.source_system.name
+
+
+def _columns_by_type(entity: Hub | Link) -> Callable[[str], list]:
+    """A Hub's or Link's columns of one type, in their order, from its prefetched ones."""
+    columns: list[Any] = list(entity.columns.all())
+    return lambda column_type: [c for c in columns if c.column_type == column_type]
+
+
+def _by_source_table(mappings: QuerySet) -> dict[object, list]:
+    """Mappings by the source table of their staging column, each in query order."""
+    grouped: dict[object, list] = defaultdict(list)
+    for mapping in mappings:
+        grouped[mapping.staging_column.source_table_id].append(mapping)
+    return grouped
+
+
+class _StageRows:
+    """What the stages of a project are built from, by source table.
+
+    Read once for the whole project. Asking for each table took about a hundred
+    queries per table, which made up most of a large project's generation, and of
+    the preview of one entity in it. Each table's rows keep the order their query
+    gives them.
+    """
+
+    def __init__(self, project: Project) -> None:
+        from engine.models import (
+            HubSourceMapping,
+            LinkHubSourceMapping,
+            LinkSourceMapping,
+            PrejoinDefinition,
+            Satellite,
+        )
+
+        staging = _staging_prefetch("staging_column")
+        of_stage = {
+            "staging_column__source_table__project": project,
+            "staging_column__source_table__generate_stage": True,
+        }
+
+        self.satellites: dict[object, list[Satellite]] = defaultdict(list)
+        for satellite in (
+            Satellite.objects.filter(
+                source_table__project=project, source_table__generate_stage=True
+            )
+            .select_related("parent_hub", "parent_link")
+            .prefetch_related(*_staging_prefetch("columns__staging_column"))
+        ):
+            self.satellites[satellite.source_table_id].append(satellite)
+
+        self.prejoins: dict[object, list[PrejoinDefinition]] = defaultdict(list)
+        for prejoin in PrejoinDefinition.objects.filter(
+            source_table__project=project, source_table__generate_stage=True
+        ).prefetch_related(
+            "prejoin_condition_source_column",
+            "prejoin_condition_target_column",
+            "prejoin_target_table__source_system",
+            "extraction_columns__source_column",
+        ):
+            self.prejoins[prejoin.source_table_id].append(prejoin)
+
+        hub_mappings = HubSourceMapping.objects.filter(**of_stage).select_related(
+            "hub_column__hub", *staging
+        )
+        link_hub_mappings = LinkHubSourceMapping.objects.filter(
+            **of_stage
+        ).select_related(
+            "link_hub_reference__link",
+            "link_hub_reference__hub",
+            "standard_hub_column",
+            *staging,
+        )
+        self.hub_mappings: dict[object, list[HubSourceMapping]] = _by_source_table(
+            hub_mappings
+        )
+        self.link_hub_mappings: dict[object, list[LinkHubSourceMapping]] = (
+            _by_source_table(link_hub_mappings)
+        )
+        self.link_mappings: dict[object, list[LinkSourceMapping]] = _by_source_table(
+            LinkSourceMapping.objects.filter(**of_stage).select_related(
+                "link_column__link", *staging
+            )
+        )
+
+        # The hash keys' mappings, ordered by name: the keys are UUIDs, so the
+        # database's own order changes from one import to the next, and the stage
+        # with it.
+        self.hashkey_hub_mappings: dict[object, list[HubSourceMapping]] = (
+            _by_source_table(
+                hub_mappings.order_by(
+                    "hub_column__hub__hub_physical_name",
+                    "stage_hashkey_name",
+                    "hub_column__sort_order",
+                    "hub_column__column_name",
+                    "staging_column__source_column__source_column_physical_name",
+                    "staging_column__derived_column__column_name",
+                )
+            )
+        )
+        self.hashkey_link_hub_mappings: dict[object, list[LinkHubSourceMapping]] = (
+            _by_source_table(
+                link_hub_mappings.order_by(
+                    "link_hub_reference__link__link_physical_name",
+                    "link_hub_reference__sort_order",
+                    "link_hub_reference__hub__hub_physical_name",
+                    "link_hub_reference__hub_hashkey_alias_in_link",
+                    "standard_hub_column__sort_order",
+                    "standard_hub_column__column_name",
+                    "staging_column__source_column__source_column_physical_name",
+                    "staging_column__derived_column__column_name",
+                )
+            )
+        )
+        self.hashkey_child_keys: dict[object, list[LinkSourceMapping]] = (
+            _by_source_table(
+                LinkSourceMapping.objects.filter(
+                    **of_stage,
+                    link_column__column_type="dependent_child_key",
+                )
+                .select_related("link_column__link", *staging)
+                .order_by(
+                    "link_column__link__link_physical_name",
+                    "link_column__sort_order",
+                    "link_column__column_name",
+                )
+            )
+        )
 
 
 class ModelBuilder:
@@ -382,31 +522,28 @@ class ModelBuilder:
         from engine.models import Hub, HubColumn
 
         hubs = Hub.objects.filter(project=self.project).prefetch_related(
-            "columns__source_mappings__staging_column",
+            "group",
+            "columns__source_mappings__staging_column__source_table__source_system",
             *_staging_prefetch("columns__source_mappings__staging_column"),
             *_staging_prefetch("columns__link_hub_mappings__staging_column"),
         )
 
         result = []
         for hub in hubs:
+            columns_of = _columns_by_type(hub)
+
             # Get business key columns (ordered)
-            bk_columns = hub.columns.filter(
-                column_type=HubColumn.ColumnType.BUSINESS_KEY
-            ).order_by("sort_order")
+            bk_columns = columns_of(HubColumn.ColumnType.BUSINESS_KEY)
 
             business_key_names = [col.column_name for col in bk_columns]
 
             # Get reference key columns (ordered)
-            rk_columns = hub.columns.filter(
-                column_type=HubColumn.ColumnType.REFERENCE_KEY
-            ).order_by("sort_order")
+            rk_columns = columns_of(HubColumn.ColumnType.REFERENCE_KEY)
 
             reference_key_names = [col.column_name for col in rk_columns]
 
             # Get additional columns
-            additional_columns = hub.columns.filter(
-                column_type=HubColumn.ColumnType.ADDITIONAL_COLUMN
-            ).order_by("sort_order")
+            additional_columns = columns_of(HubColumn.ColumnType.ADDITIONAL_COLUMN)
 
             additional_column_names = [col.column_name for col in additional_columns]
 
@@ -523,7 +660,8 @@ class ModelBuilder:
                 role = ""
             return (table.physical_table_name, role)
 
-        for column in hub.columns.filter(column_type=HubColumn.ColumnType.BUSINESS_KEY):
+        columns_of = _columns_by_type(hub)
+        for column in columns_of(HubColumn.ColumnType.BUSINESS_KEY):
             for mapping in column.source_mappings.all():
                 table = mapping.staging_column.source_table
                 table_key = source_key(mapping)
@@ -550,9 +688,7 @@ class ModelBuilder:
                     source_table_map[table_key]["is_primary_source"] = True
 
         # Also process REFERENCE_KEY columns for reference hubs
-        for column in hub.columns.filter(
-            column_type=HubColumn.ColumnType.REFERENCE_KEY
-        ):
+        for column in columns_of(HubColumn.ColumnType.REFERENCE_KEY):
             for mapping in column.source_mappings.all():
                 table = mapping.staging_column.source_table
                 table_key = source_key(mapping)
@@ -627,25 +763,28 @@ class ModelBuilder:
             .prefetch_related("columns", "derived_columns")
         )
 
+        rows = _StageRows(self.project)
         result = []
         for table in source_tables:
             # Get all hashkeys needed for this source table
-            hashkeys = self._get_hashkeys_for_source_table(table)
+            hashkeys = self._get_hashkeys_for_source_table(table, rows)
 
             # Get hashdiffs from satellites that use this source table
-            hashdiffs = self._get_hashdiffs_for_source_table(table)
+            hashdiffs = self._get_hashdiffs_for_source_table(table, rows)
 
             # Hash columns kept for dbt models outside TurboVault
             kept_hashed_columns = _kept_hashed_columns(table, hashkeys, hashdiffs)
 
             # The table's multi-active setting, else its multi-active satellite's
-            multi_active_config = self._get_multi_active_config_for_source_table(table)
+            multi_active_config = self._get_multi_active_config_for_source_table(
+                table, rows
+            )
 
             # Get prejoins that use this source table
-            prejoins = self._get_prejoins_for_source_table(table)
+            prejoins = self._get_prejoins_for_source_table(table, rows)
 
             # Derived columns: defined on the table, or from transformations
-            derived_columns = self._get_derived_columns_for_source_table(table)
+            derived_columns = self._get_derived_columns_for_source_table(table, rows)
 
             # Get columns; the missing ones the stage adds with NULL values
             columns = [
@@ -730,7 +869,7 @@ class ModelBuilder:
         ]
 
     def _get_hashdiffs_for_source_table(
-        self, source_table: SourceTable
+        self, source_table: SourceTable, rows: _StageRows
     ) -> list[StageHashdiffDef]:
         """
         Get all hashdiff definitions for satellites using this source table.
@@ -738,14 +877,8 @@ class ModelBuilder:
         Each satellite creates one hashdiff containing columns where
         include_in_delta_detection is True.
         """
-        from engine.models import Satellite
-
-        satellites = Satellite.objects.filter(
-            source_table=source_table
-        ).prefetch_related("columns__staging_column")
-
         result = []
-        for sat in satellites:
+        for sat in rows.satellites[source_table.pk]:
             # The columns in delta detection, in hash diff order: a column's
             # own position where it has one, then the others in column order
             hashdiff_columns = [
@@ -800,7 +933,7 @@ class ModelBuilder:
         return method == "single_batch"
 
     def _get_multi_active_config_for_source_table(
-        self, source_table: SourceTable
+        self, source_table: SourceTable, rows: _StageRows
     ) -> MultiActiveConfig | None:
         """The stage's multi-active setting (datavault4dbt's multi_active_config).
 
@@ -811,15 +944,14 @@ class ModelBuilder:
         """
         from engine.models import Satellite
 
-        satellite = (
-            Satellite.objects.filter(
-                source_table=source_table,
-                satellite_type=Satellite.SatelliteType.MULTI_ACTIVE,
-            )
-            .select_related("parent_hub", "parent_link")
-            .prefetch_related("columns__staging_column")
-            .order_by("satellite_physical_name")
-            .first()
+        # The first by name: the rows are ordered by it
+        satellite = next(
+            (
+                sat
+                for sat in rows.satellites[source_table.pk]
+                if sat.satellite_type == Satellite.SatelliteType.MULTI_ACTIVE
+            ),
+            None,
         )
         keys = [str(key) for key in source_table.multi_active_key or []]
         main_hashkey = source_table.multi_active_main_hashkey or ""
@@ -871,7 +1003,7 @@ class ModelBuilder:
         return result
 
     def _get_derived_columns_for_source_table(
-        self, source_table: SourceTable
+        self, source_table: SourceTable, rows: _StageRows
     ) -> list[DerivedColumnDef]:
         """
         Get derived column definitions for this source table's stage.
@@ -898,6 +1030,7 @@ class ModelBuilder:
 
         Args:
             source_table: The source table to get derived columns for
+            rows: The rows of the project\'s stages
 
         Returns:
             List of derived column definitions with placeholders replaced
@@ -905,11 +1038,7 @@ class ModelBuilder:
         from engine.models import (
             DerivedColumn,
             HubColumn,
-            HubSourceMapping,
             LinkColumn,
-            LinkHubSourceMapping,
-            LinkSourceMapping,
-            Satellite,
         )
 
         # What src_cols_required may list: the table's own columns.
@@ -931,7 +1060,7 @@ class ModelBuilder:
         # mapping of that source column reads the derived column.
         derived_by_name: dict[str, DerivedColumn] = {}
 
-        for derived in DerivedColumn.objects.filter(source_table=source_table):
+        for derived in source_table.derived_columns.all():
             required = referenced_columns(derived.expression, table_columns)
             defined_at[derived.column_name.lower()] = len(result)
             derived_by_name[derived.column_name.lower()] = derived
@@ -1009,11 +1138,7 @@ class ModelBuilder:
             seen.add(key)
             result.append(definition)
 
-        satellites = Satellite.objects.filter(
-            source_table=source_table
-        ).prefetch_related(*_staging_prefetch("columns__staging_column"))
-
-        for sat in satellites:
+        for sat in rows.satellites[source_table.pk]:
             for col in sat.columns.all():
                 add(
                     col.target_column_name or col.staging_column.physical_name,
@@ -1023,11 +1148,7 @@ class ModelBuilder:
                 )
 
         # Hub business/reference keys loaded directly from this source table.
-        hub_mappings = HubSourceMapping.objects.filter(
-            staging_column__source_table=source_table
-        ).select_related("hub_column", *_staging_prefetch("staging_column"))
-
-        for mapping in hub_mappings:
+        for mapping in rows.hub_mappings[source_table.pk]:
             transformation = mapping.hub_column.target_column_transformation
             if mapping.hub_column.column_type == HubColumn.ColumnType.ADDITIONAL_COLUMN:
                 # datavault4dbt takes additional columns from the stage as they
@@ -1052,11 +1173,7 @@ class ModelBuilder:
         # from a table that only loads the link, and its hub hashkey is computed
         # there too — so the transformation has to be applied in that stage as
         # well, otherwise the two stages produce different hashkeys.
-        link_hub_mappings = LinkHubSourceMapping.objects.filter(
-            staging_column__source_table=source_table
-        ).select_related("standard_hub_column", *_staging_prefetch("staging_column"))
-
-        for link_hub_mapping in link_hub_mappings:
+        for link_hub_mapping in rows.link_hub_mappings[source_table.pk]:
             hub_column = link_hub_mapping.standard_hub_column
             if not hub_column.target_column_transformation:
                 continue
@@ -1068,11 +1185,7 @@ class ModelBuilder:
             )
 
         # Link's own columns (dependent child keys, payload, additional).
-        link_source_mappings = LinkSourceMapping.objects.filter(
-            staging_column__source_table=source_table
-        ).select_related("link_column", *_staging_prefetch("staging_column"))
-
-        for link_mapping in link_source_mappings:
+        for link_mapping in rows.link_mappings[source_table.pk]:
             link_column = link_mapping.link_column
             if link_column.column_type == LinkColumn.ColumnType.DEPENDENT_CHILD_KEY:
                 staging_name = link_mapping.staging_column.physical_name
@@ -1114,7 +1227,7 @@ class ModelBuilder:
         return result
 
     def _get_prejoins_for_source_table(
-        self, source_table: SourceTable
+        self, source_table: SourceTable, rows: _StageRows
     ) -> list[PrejoinDefinitionExport]:
         """
         Get prejoin definitions for a source table.
@@ -1124,24 +1237,13 @@ class ModelBuilder:
 
         Args:
             source_table: The source table to get prejoins for
+            rows: The rows of the project\'s stages
 
         Returns:
             List of prejoin export definitions
         """
-        from engine.models import PrejoinDefinition
-
-        # Find all prejoins where this is the source table
-        prejoins = PrejoinDefinition.objects.filter(
-            source_table=source_table
-        ).prefetch_related(
-            "prejoin_condition_source_column",
-            "prejoin_condition_target_column",
-            "prejoin_target_table__source_system",
-            "extraction_columns__source_column",
-        )
-
         result = []
-        for prejoin in prejoins:
+        for prejoin in rows.prejoins[source_table.pk]:
             # Build join conditions
             source_columns = [
                 col.source_column_physical_name
@@ -1187,7 +1289,7 @@ class ModelBuilder:
         return result
 
     def _get_hashkeys_for_source_table(
-        self, source_table: SourceTable
+        self, source_table: SourceTable, rows: _StageRows
     ) -> list[StageHashkeyDef]:
         """
         Get all hashkey definitions needed for a source table's stage.
@@ -1197,6 +1299,7 @@ class ModelBuilder:
 
         Args:
             source_table: The source table to get hashkeys for
+            rows: The rows of the project\'s stages
 
         Returns:
             List of hashkey definitions for the stage
@@ -1204,10 +1307,6 @@ class ModelBuilder:
         from engine.models import (
             Hub,
             HubColumn,
-            HubSourceMapping,
-            LinkColumn,
-            LinkHubSourceMapping,
-            LinkSourceMapping,
         )
 
         result = []
@@ -1217,21 +1316,8 @@ class ModelBuilder:
         # 1. Process Hub Hashkeys
         # ========================================================================
 
-        # Find all hub source mappings where source column is from this table.
-        # Ordered by name: the keys are UUIDs, so the database's own order
-        # changes from one import to the next, and the stage with it.
-        hub_mappings = (
-            HubSourceMapping.objects.filter(staging_column__source_table=source_table)
-            .select_related("hub_column__hub", "staging_column")
-            .order_by(
-                "hub_column__hub__hub_physical_name",
-                "stage_hashkey_name",
-                "hub_column__sort_order",
-                "hub_column__column_name",
-                "staging_column__source_column__source_column_physical_name",
-                "staging_column__derived_column__column_name",
-            )
-        )
+        # The hub mappings whose source column is from this table, ordered by name
+        hub_mappings = rows.hashkey_hub_mappings[source_table.pk]
 
         # Group by hub and the stage hash key the mappings load: the hub's own,
         # or another one when this table loads the hub in another role.
@@ -1287,27 +1373,7 @@ class ModelBuilder:
         # ========================================================================
 
         # Find all link hub source mappings where source column is from this table
-        link_hub_mappings = (
-            LinkHubSourceMapping.objects.filter(
-                staging_column__source_table=source_table
-            )
-            .select_related(
-                "link_hub_reference__link",
-                "link_hub_reference__hub",
-                "standard_hub_column",
-                "staging_column",
-            )
-            .order_by(
-                "link_hub_reference__link__link_physical_name",
-                "link_hub_reference__sort_order",
-                "link_hub_reference__hub__hub_physical_name",
-                "link_hub_reference__hub_hashkey_alias_in_link",
-                "standard_hub_column__sort_order",
-                "standard_hub_column__column_name",
-                "staging_column__source_column__source_column_physical_name",
-                "staging_column__derived_column__column_name",
-            )
-        )
+        link_hub_mappings = rows.hashkey_link_hub_mappings[source_table.pk]
 
         # Group by link to build link hashkey definitions
         link_columns_map: dict[str, dict] = defaultdict(
@@ -1347,20 +1413,7 @@ class ModelBuilder:
             )
 
         # Now find dependent child keys for each link from this source table
-        link_source_mappings = (
-            LinkSourceMapping.objects.filter(
-                staging_column__source_table=source_table,
-                link_column__column_type=LinkColumn.ColumnType.DEPENDENT_CHILD_KEY,
-            )
-            .select_related("link_column__link", "staging_column")
-            .order_by(
-                "link_column__link__link_physical_name",
-                "link_column__sort_order",
-                "link_column__column_name",
-            )
-        )
-
-        for mapping in link_source_mappings:
+        for mapping in rows.hashkey_child_keys[source_table.pk]:
             link = mapping.link_column.link
             link_key = str(link.link_id)
 
@@ -1461,9 +1514,10 @@ class ModelBuilder:
         from engine.models import Satellite
 
         satellites = Satellite.objects.filter(project=self.project).prefetch_related(
-            "columns__staging_column__source_table",
             *_staging_prefetch("columns__staging_column"),
-            "parent_hub",
+            "group",
+            "source_table__source_system",
+            "parent_hub__columns",
             "parent_link",
         )
 
@@ -1480,9 +1534,9 @@ class ModelBuilder:
                 parent_type = "hub"
                 parent_hashkey = sat.parent_hub.hub_hashkey_name or ""
                 # Get business keys from hub columns
-                parent_business_keys = list(
-                    sat.parent_hub.columns.values_list("column_name", flat=True)
-                )
+                parent_business_keys = [
+                    column.column_name for column in sat.parent_hub.columns.all()
+                ]
             elif sat.parent_link:
                 parent_name = sat.parent_link.link_physical_name
                 parent_type = "link"
@@ -1498,7 +1552,7 @@ class ModelBuilder:
 
             # Build column definitions
             columns = []
-            for col in sat.columns.order_by("column_sort_order"):
+            for col in sat.columns.all():  # in column_sort_order
                 columns.append(
                     SatelliteColumnDef(
                         source_column=col.staging_column.physical_name,
@@ -1560,6 +1614,9 @@ class ModelBuilder:
         from engine.models import Link, LinkColumn
 
         links = Link.objects.filter(project=self.project).prefetch_related(
+            "group",
+            "hub_references__hub",
+            *_staging_prefetch("hub_references__source_mappings__staging_column"),
             "hub_references__source_mappings__staging_column__source_table__source_system",
             "hub_references__source_mappings__staging_column__prejoin_column__prejoin__prejoin_target_table__source_system",
             "hub_references__source_mappings__standard_hub_column",
@@ -1596,20 +1653,14 @@ class ModelBuilder:
             business_key_column_names = []
 
             # Get payload and additional columns
-            payload_cols = link.columns.filter(
-                column_type=LinkColumn.ColumnType.PAYLOAD
-            ).values_list("column_name", flat=True)
-
-            additional_cols = link.columns.filter(
-                column_type=LinkColumn.ColumnType.ADDITIONAL_COLUMN
-            ).values_list("column_name", flat=True)
-
-            dependent_child_keys = list(
-                link.columns.filter(
-                    column_type=LinkColumn.ColumnType.DEPENDENT_CHILD_KEY
+            columns_of = _columns_by_type(link)
+            payload_cols, additional_cols, dependent_child_keys = (
+                [column.column_name for column in columns_of(column_type)]
+                for column_type in (
+                    LinkColumn.ColumnType.PAYLOAD,
+                    LinkColumn.ColumnType.ADDITIONAL_COLUMN,
+                    LinkColumn.ColumnType.DEPENDENT_CHILD_KEY,
                 )
-                .order_by("sort_order", "column_name")
-                .values_list("column_name", flat=True)
             )
 
             # Build source table map with column mappings
@@ -1768,9 +1819,9 @@ class ModelBuilder:
                     hub_references=hub_ref_defs,
                     foreign_hashkeys=foreign_hashkeys,
                     business_key_columns=business_key_column_names,
-                    payload_columns=list(payload_cols),
+                    payload_columns=payload_cols,
                     dependent_child_keys=dependent_child_keys,
-                    additional_columns=list(additional_cols),
+                    additional_columns=additional_cols,
                     source_tables=source_tables,
                     create_record_tracking_satellite=link.create_record_tracking_satellite,
                     description=link.description or None,
@@ -1881,14 +1932,19 @@ class ModelBuilder:
         reference_tables = (
             ReferenceTable.objects.filter(project=self.project)
             .select_related(
-                "reference_hub", "snapshot_control_table", "snapshot_control_logic"
+                "group",
+                "reference_hub",
+                "snapshot_control_table",
+                "snapshot_control_logic__snapshot_control_table",
             )
             .prefetch_related(
                 "satellite_assignments__reference_satellite",
-                "satellite_assignments__include_columns__staging_column__source_column",
-                "satellite_assignments__include_columns__staging_column__prejoin_column__source_column",
-                "satellite_assignments__exclude_columns__staging_column__source_column",
-                "satellite_assignments__exclude_columns__staging_column__prejoin_column__source_column",
+                *_staging_prefetch(
+                    "satellite_assignments__include_columns__staging_column"
+                ),
+                *_staging_prefetch(
+                    "satellite_assignments__exclude_columns__staging_column"
+                ),
                 "reference_hub__satellites",
             )
         )
@@ -1994,6 +2050,7 @@ class ModelBuilder:
         pits = (
             PIT.objects.filter(project=self.project)
             .select_related(
+                "group",
                 "tracked_hub",
                 "tracked_link",
                 "snapshot_control_logic",
