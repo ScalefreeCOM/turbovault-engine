@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from engine.services.export.builder import WholeProjectNames
 from engine.services.export.models import ProjectExport
 from engine.services.generation.errors import make_issue
 from engine.services.generation.types import (
@@ -91,12 +92,14 @@ def validate(
     project_export: ProjectExport,
     options: GenerationOptions,
     global_vars: Mapping[str, Any] | None = None,
+    whole_project: WholeProjectNames | None = None,
 ) -> list[Issue]:
     """Run validation against the export and return structured issues.
 
     Returns an empty list when `options.skip_validation` is True (the
     caller asked to bypass validation entirely). `global_vars` are the
-    datavault4dbt variables the project is generated with.
+    datavault4dbt variables the project is generated with. `whole_project`:
+    the whole project's names, when the export is a scoped build's.
     """
     if options.skip_validation:
         return []
@@ -111,6 +114,7 @@ def validate(
         project_export,
         keeps_load_columns=keeps is True or str(keeps).lower() == "true",
         generate_satellite_v1_views=options.generate_satellite_v1_views,
+        whole_project=whole_project,
     )
     group_lookup = _build_group_lookup(project_export)
 

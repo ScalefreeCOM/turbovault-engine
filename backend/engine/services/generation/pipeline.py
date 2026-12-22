@@ -25,7 +25,11 @@ from engine.services.generation.name_skips import (
     leave_out_name_errors,
 )
 from engine.services.generation.progress import ProgressCallback, emit
-from engine.services.generation.stages.build import build_export, entity_counts
+from engine.services.generation.stages.build import (
+    build_export,
+    entity_counts,
+    whole_project_names,
+)
 from engine.services.generation.stages.plan import build_plan
 from engine.services.generation.stages.render import render
 from engine.services.generation.stages.validate import validate
@@ -114,6 +118,7 @@ def run_pipeline(
             project_export=project_export,
             options=options,
             global_vars=runtime_config.global_vars,
+            whole_project=whole_project_names(project, runtime_config, options),
         )
         issues.extend(validate_issues)
         timings["validate"] = _ms(t0)

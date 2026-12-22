@@ -74,11 +74,19 @@ class DvName:
     name: str
 
 
-def validate_names(project_export: ProjectExport, result: ValidationResult) -> None:
-    """Add every name problem of ``project_export`` to ``result``."""
+def validate_names(
+    project_export: ProjectExport,
+    result: ValidationResult,
+    entities: list[tuple[str, str]] | None = None,
+) -> None:
+    """Add every name problem of ``project_export`` to ``result``.
+
+    ``entities``: every entity (type, name) of the project, when the export
+    holds part of it; names must differ from all of them.
+    """
     names = list(_dv_names(project_export))
     _check_formats(names, result)
-    _check_entity_collisions(project_export, result)
+    _check_entity_collisions(project_export, result, entities)
     _check_column_collisions(project_export, result)
     _check_source_names(project_export, result)
     _check_effectivity_columns(project_export, result)
@@ -271,9 +279,9 @@ def _check_formats(names: Iterable[DvName], result: ValidationResult) -> None:
             )
 
 
-def _check_entity_collisions(export: ProjectExport, result: ValidationResult) -> None:
-    """Entity names become dbt model names: one per name, however it is cased."""
-    entities: list[tuple[str, str]] = [
+def _entity_names(export: ProjectExport) -> list[tuple[str, str]]:
+    """Every entity of the export: (type, name)."""
+    return [
         *(("hub", hub.hub_name) for hub in export.hubs),
         *(("link", link.link_name) for link in export.links),
         *(("satellite", sat.satellite_name) for sat in export.satellites),
@@ -285,6 +293,19 @@ def _check_entity_collisions(export: ProjectExport, result: ValidationResult) ->
             if control.name
         ),
     ]
+
+
+def _check_entity_collisions(
+    export: ProjectExport,
+    result: ValidationResult,
+    entities: list[tuple[str, str]] | None = None,
+) -> None:
+    """Entity names become dbt model names: one per name, however it is cased.
+
+    ``entities``: the whole project's, when the export holds part of it.
+    """
+    if entities is None:
+        entities = _entity_names(export)
     # Exactly equal names are no case collision: validate.model.duplicate_name
     # reports them.
     for group in case_insensitive_collisions(entities, key=lambda entity: entity[1]):
