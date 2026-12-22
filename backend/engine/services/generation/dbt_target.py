@@ -281,17 +281,23 @@ def defined_twice(root: Path, written: set[str]) -> list[tuple[str, str, str, st
     models = {Path(p).stem: p for p in sorted(written) if p.endswith(".sql")}
     sources: dict[tuple[str, str], str] = {}
     described: dict[str, str] = {}
-    for path, relative in sorted(ours.items()):
-        if path.suffix in (".yml", ".yaml"):
-            data = _yaml(path)
-            for source in _entries(data, "sources"):
-                for table in _entries(source, "tables"):
-                    key = (str(source.get("name")), str(table.get("name")))
-                    sources.setdefault(key, relative)
-            for model in _entries(data, "models"):
-                described.setdefault(str(model.get("name")), relative)
-    # A model or source table defined again has a `name:` line of its own
-    names = set(described) | {table for _source, table in sources}
+    names: set[str] | None = None
+
+    def read_ours() -> set[str]:
+        # Only once another YAML file comes up: in a project with none, TurboVault's
+        # own YAML (thousands of files in a large project) needn't be read.
+        for path, relative in sorted(ours.items()):
+            if path.suffix in (".yml", ".yaml"):
+                data = _yaml(path)
+                for source in _entries(data, "sources"):
+                    for table in _entries(source, "tables"):
+                        key = (str(source.get("name")), str(table.get("name")))
+                        sources.setdefault(key, relative)
+                for model in _entries(data, "models"):
+                    described.setdefault(str(model.get("name")), relative)
+        # A model or source table defined again has a `name:` line of its own
+        return set(described) | {table for _source, table in sources}
+
     found: list[tuple[str, str, str, str]] = []
     for path in _files(folders, ".sql", ".py", ".yml", ".yaml"):
         if path in ours:
@@ -301,6 +307,8 @@ def defined_twice(root: Path, written: set[str]) -> list[tuple[str, str, str, st
             if path.stem in models:
                 found.append(("model", path.stem, relative, models[path.stem]))
             continue
+        if names is None:
+            names = read_ours()
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
