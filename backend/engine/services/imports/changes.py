@@ -243,14 +243,16 @@ def sync_members(
     key: Callable[[Any], str],
     outcome: OpOutcome,
     path: tuple[str, ...] = (),
+    new: bool = False,
 ) -> None:
     """Make a many-to-many relation hold exactly ``desired``.
 
     Writes nothing when it already does, and records each member added or
-    removed under ``path + (relation, key(member))``.
+    removed under ``path + (relation, key(member))``. ``new``: ``obj`` was just
+    inserted, so it has no members to look up.
     """
     manager = getattr(obj, relation)
-    current = {member.pk: member for member in manager.all()}
+    current = {} if new else {member.pk: member for member in manager.all()}
     wanted = {member.pk: member for member in desired}
     if current.keys() == wanted.keys():
         return

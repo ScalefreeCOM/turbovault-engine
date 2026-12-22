@@ -527,6 +527,53 @@ def test_an_export_restores_every_stored_setting(tmp_path):
     assert _stored(target) == _stored(source)
 
 
+def test_a_new_projects_entities_dont_look_up_outputs_or_members(tmp_path):
+    """An entity the import inserts has no stored model outputs and no members of a
+    many-to-many relation yet: looking them up cost one query per entity."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    source = _build("lookups")
+    path = _write(_export_data(source), tmp_path / "model.json")
+    target = Project.objects.create(name="target")
+
+    with CaptureQueriesContext(connection) as queries:
+        report = _import(target, path)
+
+    assert report.status == "success", report.issues
+    assert _stored(target) == _stored(source)
+    # Reading an entity's outputs or members; checking that a stored model name is
+    # free (SELECT 1 ... WHERE model_name = ...) still happens.
+    read = [q["sql"] for q in queries.captured_queries]
+    assert not [
+        sql for sql in read if sql.startswith('SELECT "model_output"."model_output_id"')
+    ]
+    # (Django's set() still reads the members' ids before it writes them.)
+    assert not [
+        sql
+        for sql in read
+        if 'INNER JOIN "pit_satellites"' in sql and '"satellite"."project_id"' in sql
+    ]
+
+
+def test_a_reimport_still_reads_what_the_entities_have(tmp_path):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    project = _build("reread")
+    path = _write(_export_data(project), tmp_path / "model.json")
+
+    with CaptureQueriesContext(connection) as queries:
+        report = _import(project, path)
+
+    assert report.status == "success", report.issues
+    assert [
+        q
+        for q in queries.captured_queries
+        if q["sql"].startswith('SELECT "model_output"."model_output_id"')
+    ]
+
+
 def test_reimporting_an_export_changes_nothing(tmp_path):
     project = _build("again")
     before = _stored(project)
