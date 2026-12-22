@@ -17,6 +17,7 @@ from engine.services.naming import is_reserved_word
 from engine.services.source_values import ValueKind, classify
 
 if TYPE_CHECKING:
+    from engine.services.export.builder import WholeProjectNames
     from engine.services.export.models import (
         HubDefinition,
         LinkDefinition,
@@ -150,6 +151,7 @@ def validate_export(
     *,
     keeps_load_columns: bool = False,
     generate_satellite_v1_views: bool = True,
+    whole_project: WholeProjectNames | None = None,
 ) -> ValidationResult:
     """
     Validate a project export before generation.
@@ -161,6 +163,9 @@ def validate_export(
             ``copy_rsrc_ldts_input_columns``); by default they drop them.
         generate_satellite_v1_views: Whether satellites get their v1 views,
             whose names then count among the project's model names.
+        whole_project: For an export of part of the project (a scoped build),
+            the whole project's model and entity names: names must differ from
+            all of them, not only from the part's.
 
     Returns:
         ValidationResult with any errors and warnings found.
@@ -171,7 +176,13 @@ def validate_export(
         result.merge(_validate_load_columns_unused(project_export))
 
     # Model names and folders: one model per name, files inside the project
-    result.merge(_validate_models(project_export, generate_satellite_v1_views))
+    result.merge(
+        _validate_models(
+            project_export,
+            generate_satellite_v1_views,
+            models=whole_project.models if whole_project else None,
+        )
+    )
 
     # Reference tables read v1 views
     result.merge(
@@ -213,7 +224,11 @@ def validate_export(
         result.merge(_validate_snapshot_control(snap_ctrl))
 
     # Validate names: Data Vault names, case collisions, quoted source names
-    validate_names(project_export, result)
+    validate_names(
+        project_export,
+        result,
+        entities=whole_project.entities if whole_project else None,
+    )
 
     return result
 
@@ -297,7 +312,9 @@ def _project_models(
 
 
 def _validate_models(
-    project_export: ProjectExport, generate_satellite_v1_views: bool
+    project_export: ProjectExport,
+    generate_satellite_v1_views: bool,
+    models: list[tuple[str, str, ModelOutputDef | None, str]] | None = None,
 ) -> ValidationResult:
     """Each model name names one model, and every file stays in the project.
 
@@ -310,9 +327,9 @@ def _validate_models(
 
     result = ValidationResult()
     seen: dict[str, tuple[str, str]] = {}
-    for entity_type, entity_name, output, model_name in _project_models(
-        project_export, generate_satellite_v1_views
-    ):
+    if models is None:
+        models = _project_models(project_export, generate_satellite_v1_views)
+    for entity_type, entity_name, output, model_name in models:
         if (
             not model_name
             or model_name in (".", "..")

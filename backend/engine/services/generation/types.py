@@ -180,6 +180,12 @@ class GenerationOptions(BaseModel):
     # Preserve the legacy resolver contract: active DB templates precede files.
     use_db_templates: bool = True
     entity_selection: EntitySelection | None = None
+    # With an `only_entities` selection, read only those entities, what they
+    # depend on and the stages and sources they load from, instead of the whole
+    # project: a preview of one entity. Their models come out the same, and so do
+    # their issues (names are still checked against the whole project). Other
+    # selections, and generations that write, keep building everything.
+    build_selected_only: bool = False
     return_content: bool = False
     templates_override: dict[str, dict[str, TemplateOverride]] | None = None
 

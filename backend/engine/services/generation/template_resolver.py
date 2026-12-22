@@ -9,6 +9,7 @@ Resolves Jinja2 templates per framework, in this order:
 
 from __future__ import annotations
 
+import functools
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -180,12 +181,23 @@ def yaml_scalar(value: object) -> Markup:
     """
     text = "" if value is None else str(value)
     if text and not any(char in text for char in "\n\r" + "".join(_YAML_LINE_BREAKS)):
-        try:
-            if yaml.safe_load(text) == text:
-                return Markup(text)
-        except yaml.YAMLError:
-            pass
+        if _reads_back_as_itself(text):
+            return Markup(text)
     return yaml_quote(text)
+
+
+@functools.lru_cache(maxsize=65_536)
+def _reads_back_as_itself(text: str) -> bool:
+    """Whether YAML reads ``text`` back as the same string.
+
+    Kept per text: a project's output asks it about the same names (columns,
+    schemas, ``stage``) tens of thousands of times, and parsing YAML each time
+    took most of a large project's rendering.
+    """
+    try:
+        return bool(yaml.safe_load(text) == text)
+    except yaml.YAMLError:
+        return False
 
 
 def yaml_single_quote(value: object) -> Markup:

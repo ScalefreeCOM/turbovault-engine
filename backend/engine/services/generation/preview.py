@@ -324,7 +324,12 @@ def _render(
     from engine.services.generation.types import GenerationOptions
 
     options = (options or GenerationOptions()).model_copy(
-        update={"entity_selection": selection, "return_content": True}
+        update={
+            "entity_selection": selection,
+            # One entity's models: read only what they need
+            "build_selected_only": selection is not None,
+            "return_content": True,
+        }
     )
     project_export = build_export(
         project=project, runtime_config=config, options=options

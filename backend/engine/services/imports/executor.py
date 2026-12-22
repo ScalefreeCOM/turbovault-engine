@@ -335,6 +335,9 @@ class _Executor:
         # writes it made if it has to be rolled back.
         self._current: OpOutcome | None = None
         self._journal: list[Callable[[], None]] = []
+        # The rows the current op inserted: they have no model outputs and no
+        # many-to-many members yet, so those needn't be looked up.
+        self._inserted: set[tuple[type, Any]] = set()
 
         # ORM lookup caches, warmed after the deletes (see run) and kept up to
         # date as entities get created/updated.
@@ -484,6 +487,8 @@ class _Executor:
             path=path,
             insert=insert,
         )
+        if created:
+            self._inserted.add((type(obj), obj.pk))
         if target is not self._current and len(target.changes) > recorded:
             # A change reported on another entity must go if this op is undone.
             added = target.changes[recorded:]
@@ -491,6 +496,10 @@ class _Executor:
                 lambda: [target.changes.remove(change) for change in added]
             )
         return obj, created
+
+    def _was_inserted(self, obj: Any) -> bool:
+        """Whether the current op inserted ``obj`` (``_inserted``)."""
+        return (type(obj), obj.pk) in self._inserted
 
     # ------------------------------------------------------------------ helpers
     def _record_error(
@@ -534,12 +543,16 @@ class _Executor:
         """
         if outputs is None:
             return
-        existing = {
-            row.kind: row
-            for row in ModelOutput.objects.filter(
-                **{entity_field: entity}, framework=ModelOutput.Framework.DBT
-            )
-        }
+        existing = (
+            {}
+            if self._was_inserted(entity)
+            else {
+                row.kind: row
+                for row in ModelOutput.objects.filter(
+                    **{entity_field: entity}, framework=ModelOutput.Framework.DBT
+                )
+            }
+        )
         for kind, d in outputs.items():
             values = {
                 "model_name": self._stored_model_name(kind, entity, d),
@@ -789,6 +802,7 @@ class _Executor:
         self.outcomes[index] = outcome
         self._current = outcome
         self._journal = []
+        self._inserted = set()
         try:
             with transaction.atomic():
                 apply(op)
@@ -1053,6 +1067,7 @@ class _Executor:
             read,
             key=lambda t: f"{t.source_system.name}.{t.physical_table_name}",
             outcome=self._current,
+            new=self._was_inserted(table),
         )
 
     def _ensure_source_column(
@@ -1340,6 +1355,7 @@ class _Executor:
                 columns,
                 key=lambda column: column.source_column_physical_name,
                 outcome=self._current,
+                new=self._was_inserted(obj),
             )
 
         existing_extractions = (
@@ -2207,6 +2223,7 @@ class _Executor:
                     columns,
                     key=_satellite_column_name,
                     outcome=self._current,
+                    new=self._was_inserted(assignment),
                     path=path,
                 )
 
@@ -2299,6 +2316,7 @@ class _Executor:
             sats,
             key=lambda satellite: satellite.satellite_physical_name,
             outcome=self._current,
+            new=self._was_inserted(pit),
         )
 
 

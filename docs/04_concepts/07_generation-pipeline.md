@@ -136,7 +136,9 @@ include/exclude rule. An entirely empty selection means "emit everything"
 - **Validate** runs over the full `ProjectExport` (so cross-entity
   invariants are still checked), but only `Issue`s targeting selected
   entities reach the report. Previewing one hub doesn't pollute the
-  output with unrelated satellite errors elsewhere in the project.
+  output with unrelated satellite errors elsewhere in the project. (With
+  [`build_selected_only`](#building-only-what-a-preview-needs), the export
+  holds part of the project; names are still checked against all of it.)
 - **Render** walks only the planned entities. For a single-entity dbt
   selection this typically produces 1–2 artifacts (`sql_model` +
   `yaml_schema`).
@@ -173,13 +175,47 @@ report = generate(
         entity_selection=EntitySelection(
             only_entities=[EntityRef(type="hub", name="hub_customer")],
         ),
+        build_selected_only=True,
     ),
 )
 # report.artifacts[0].content holds the rendered SQL string.
 ```
 
+### Building only what a preview needs
+
+A selection decides which entities' models come out; the build still reads
+the whole project. `options.build_selected_only=True` lets it read only what
+the selected entities need, which on a large project is most of a preview's
+time (2,000 entities: about 4 s, 0.3 s with it). It applies to an
+`only_entities` selection; other selections, and runs without one, build
+everything. Off by default: a real generation with a selection still writes
+every stage and source.
+
+The build then reads:
+
+- the selected entities, and what their models need: a Satellite's parent,
+  a Link's Hubs, what a PIT tracks and its Satellites, a reference table's
+  Hub and their Satellites;
+- the stages of the source tables those Hubs, Links and Satellites load from,
+  each whole (every hash key and hash diff it computes), and the sources of
+  those tables, the tables their prejoins join and the tables a pre-stage
+  reads;
+- every snapshot control.
+
+A selection of a source table or another type builds everything.
+
+Names are still checked against the whole project: the model-name and
+case-collision checks use `ModelBuilder.whole_project_names()`, every model
+and entity name a full export holds, read from the database. So the selected
+entities' models and their issues are the same as a whole-project build's.
+Issues about the rest of the project aren't there: an entity with a name
+error isn't generated, and a whole-project build then also reports the
+entities that depend on it as left out, and renders (and warns about) every
+other stage.
+
 Three functions answer narrower questions the same way, without recording a
-generation run: which dbt models an entity or a whole project generates, with
+generation run (`generated_models` builds only what the entity needs, as
+above): which dbt models an entity or a whole project generates, with
 each model's path, `config()` block and stored settings, and the project files
 a generation writes. Each takes the `runtime_config` and `options` a caller
 gives `generate()`, so a caller with settings and templates of its own (Studio)

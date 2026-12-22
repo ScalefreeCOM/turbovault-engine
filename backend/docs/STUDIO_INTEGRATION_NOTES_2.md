@@ -20,6 +20,7 @@ section is completed when the Engine change lands).
 | 6 | [Project macros, tested hash keys, snapshot controls in dbt, kept files](#6-project-macros-tested-hash-keys-snapshot-controls-in-dbt-kept-files) | Released in 0.28.0 (PR #266) | Fields on snapshot controls and PITs (migration 0040); a setting (`keep_unchanged_files`); the empty-list marker in `ModelOutput.config`; copy for three import codes, one generation and one write code |
 | 7 | [YAML column names from the project's variables; default descriptions; single tests off](#7-yaml-column-names-from-the-projects-variables-default-descriptions-single-tests-off) | In review (PR #267) | Two settings (`tests`, `default_descriptions`); templates refreshed (0041); generated model YAML changes for every project (Satellite v1, PIT, record-tracking Satellite, reference Hub); template helpers |
 | 8 | [Folder materializations of a kept `dbt_project.yml`](#8-folder-materializations-of-a-kept-dbt_projectyml) | In review (PR #267) | Copy for one generation code |
+| 9 | [Large projects: previews built from the entity's part; faster generation and import](#9-large-projects-previews-built-from-the-entitys-part-faster-generation-and-import) | In review (PR #…) | Pass `build_selected_only=True` in entity previews |
 
 ---
 
@@ -566,3 +567,46 @@ No data model change, no setting, no change to the generated files.
 - Copy for `render.project_materialization_differs`. In the delivery review it matters: it means tables become views
   (or the other way round) at the next `dbt run`.
 
+---
+
+## 9. Large projects: previews built from the entity's part; faster generation and import
+
+**Status:** In review (PR #…). Background: "Building only what a preview needs" in
+[`07_generation-pipeline.md`](../../docs/04_concepts/07_generation-pipeline.md); tracking:
+`product_development_milestones` #472.
+
+On a project of 2,000 entities, a preview of one entity took about 27 s and a generation about 31 s: the build asked
+for each source table's rows on its own (about 83,000 queries), rendering parsed every YAML value, and every preview
+built the whole project.
+
+No data model change, no migration, no setting, no issue code. The generated files are the same (dbt and SQLMesh,
+compared file by file at 500 and 2,000 entities), and so is an imported project.
+
+### Generation
+
+- The build reads a project's stage rows once (63 queries for any size), rendering keeps YAML's quoting answer per
+  value, and the check for models defined twice reads TurboVault's own YAML only when the folder has other YAML.
+- New `GenerationOptions.build_selected_only` (default off): with an `only_entities` selection, the build reads only
+  the selected entities, what their models need and the stages and sources they load from. Names are still checked
+  against the whole project, so the entities' models and issues are those of a whole-project build. Issues about the
+  rest of the project aren't reported: the entities that depend on a left-out one, other stages' render warnings.
+- `generated_models` (an entity's models) builds this way.
+
+### Import
+
+- The executor no longer reads model outputs and many-to-many members of the rows it has just inserted.
+
+### Measured (2,000 entities, a resource-limited deployed-like stack, on the worker)
+
+| | 0.29.0 | This change |
+| --- | ---: | ---: |
+| Entity preview | 26.8 s | 0.3 s |
+| An entity's models (`generated_models`) | 28.0 s | 0.2 s |
+| Every model of the project (`project_models`) | 29.5 s | 5.5 s |
+| dbt generation | 31.2 s | 6.9 s |
+| Import review / apply | 7.6 s / 20.1 s | 6.3 s / 19.1 s |
+
+**Studio:**
+- Entity previews (`render_entity_preview`): pass `build_selected_only=True` with the entity selection. Without it a
+  preview still builds the whole project.
+- Raise `turbovault-engine` to the release with this change.

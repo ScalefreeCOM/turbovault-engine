@@ -10,7 +10,12 @@ nothing downstream can do anything without an export — and surfaces as
 from __future__ import annotations
 
 from engine.models import Project
-from engine.services.export.builder import ModelBuilder
+from engine.services.export.builder import (
+    ExportScope,
+    ModelBuilder,
+    WholeProjectNames,
+    scope_of,
+)
 from engine.services.export.models import ProjectExport
 from engine.services.generation.errors import Code, PipelineAbort, make_issue
 from engine.services.generation.types import GenerationOptions, IssueLocation
@@ -35,6 +40,7 @@ def build_export(
             export_sources=runtime_config.export_sources,
             generate_tests=runtime_config.generate_tests,
             generate_dbml=runtime_config.generate_dbml,
+            scope=build_scope(project, options),
         )
     except Exception as exc:
         raise PipelineAbort(
@@ -51,6 +57,30 @@ def build_export(
                 ),
             )
         ) from exc
+
+
+def build_scope(project: Project, options: GenerationOptions) -> ExportScope | None:
+    """What a build with ``options`` reads: a scope for ``build_selected_only``
+    with an ``only_entities`` selection, else None (the whole project)."""
+    selection = options.entity_selection
+    if (
+        not options.build_selected_only
+        or selection is None
+        or not selection.only_entities
+    ):
+        return None
+    return scope_of(project, ((ref.type, ref.name) for ref in selection.only_entities))
+
+
+def whole_project_names(
+    project: Project, runtime_config: EngineRuntimeConfig, options: GenerationOptions
+) -> WholeProjectNames | None:
+    """The whole project's names for validating a scoped build's export, or
+    None when ``options`` build the whole project anyway."""
+    if build_scope(project, options) is None:
+        return None
+    builder = ModelBuilder(project, runtime_config=runtime_config)
+    return builder.whole_project_names(options.generate_satellite_v1_views)
 
 
 def entity_counts(project_export: ProjectExport) -> dict[str, int]:
